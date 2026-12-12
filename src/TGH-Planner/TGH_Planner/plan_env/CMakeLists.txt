@@ -12,6 +12,7 @@ find_package(catkin REQUIRED COMPONENTS
   tf
   pcl_ros
   dynavoro
+  dpcbf
 )
 # find_package(glog REQUIRED)
 find_package(Eigen3 REQUIRED)
@@ -53,5 +54,6 @@ target_link_libraries( plan_env
 add_executable(obj_generator
     src/obj_generator.cpp 
     )
+add_dependencies(obj_generator ${dpcbf_EXPORTED_TARGETS})
 target_link_libraries(obj_generator 
     ${catkin_LIBRARIES})

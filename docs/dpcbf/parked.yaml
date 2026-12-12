@@ -1,0 +1,3 @@
+# The crossing starts after the goal dwell and a full waiting horizon.
+tracks:
+  - {start: [6.0, -3.0], end: [6.0, 3.0], speed: 1.0, radius: 0.35, delay: 12.0, pause: 12.0}

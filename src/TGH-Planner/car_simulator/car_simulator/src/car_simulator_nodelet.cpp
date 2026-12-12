@@ -5,6 +5,7 @@
 #include <ros/ros.h>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <deque>
 #include <tf/transform_datatypes.h>
 #include <tf/transform_broadcaster.h>
@@ -74,6 +75,7 @@ class Nodelet : public nodelet::Nodelet {
   Car car;
   double delay_ = 0.0;
   double odom_rate_;
+  double timeout_deceleration_ = 0.0;
   ros::Time last_cmd_time_;
   Eigen::Vector2d input_;    //如果是mpc，那么是加速度和转角；如果是teb，那么是线速度和角速度
   ros::Publisher odom_pub_;
@@ -127,7 +129,14 @@ class Nodelet : public nodelet::Nodelet {
     // std::cout << "-----|step前：----|" << car.state.transpose() << std::endl;
     if((ros::Time::now() - last_cmd_time_) > ros::Duration(0.1))
     {
-      input_.setZero();// 如果有0.1s没有收到新的cmd，则值令设定为0
+      input_.setZero();
+      // A zero CarCmd coasts. With DPCBF enabled, brake using simulator
+      // feedback even if the filter or the odometry stream has stopped.
+      if (timeout_deceleration_ > 0.0) {
+        if (use_teb_) car.state(3) = 0.0;
+        else input_(0) = std::clamp(-car.state(3) * odom_rate_,
+                                    -timeout_deceleration_, timeout_deceleration_);
+      }
     }
       
     car.step(input_, 1.0 / odom_rate_);
@@ -227,6 +236,7 @@ class Nodelet : public nodelet::Nodelet {
     std::cout << "odom_rate_: " << odom_rate_ << std::endl;
 
     nh.param("simulator/Diff_Model", use_teb_, false);
+    nh.param("simulator/timeout_deceleration", timeout_deceleration_, 0.0);
 
     odom_pub_ = nh.advertise<nav_msgs::Odometry>("odom_test", 100); //这个需要改掉
     if(use_teb_)

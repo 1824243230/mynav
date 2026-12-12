@@ -1,0 +1,6 @@
+<launch>
+  <test test-name="traffic_hold" pkg="plan_manage" type="traffic_hold_test" time-limit="35">
+    <param name="traffic/level" value="4"/>
+    <param name="traffic/use_forecast" value="true"/>
+  </test>
+</launch>

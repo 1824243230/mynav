@@ -1,0 +1,19 @@
+# World-frame snapshots including absolute velocities, independent of the
+# legacy ObjPredictor switch. Set the level via traffic_level in launch.
+traffic:
+  max_candidates: 3
+  horizon: 2.4             # s, rolling forecast
+  wait_horizon: 5.5        # s, screen a stationary or braking vehicle for crossings
+  step: 0.08               # s, coarse scoring only
+  recheck: 0.20            # s, online trajectory/event check
+  retry: 0.25              # s, new attempt while braking/held
+  uncertainty: 0.04        # m/s, growth of predicted position allowance
+  safety_time: 0.06        # s, velocity-dependent crossing time buffer
+  static_clearance: 0.30   # m in the existing inflated 2D distance field
+  reserve: 0.15            # m/s² minimum desired budget margin
+  effort_weight: 0.12
+  reserve_weight: 0.4
+fsm:
+  arrival_radius: 0.35
+  arrival_speed: 0.05
+  arrival_dwell: 1.0

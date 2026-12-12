@@ -23,6 +23,7 @@
 
 #include <path_searching/kinodynamic_astar_2D.h>
 #include <sstream>
+#include <limits>
 #include <plan_env/sdf_map.h>
 
 using namespace std;
@@ -50,28 +51,11 @@ double Mod2Pi(const double &x) {
     return v;
 }
 
-std::vector<double> computePathDis(const std::vector<Eigen::Vector3d>& path) {
-    // distances[i] 表示从引导路径第 i 个点沿折线走到终点的剩余长度。
-    std::vector<double> distances(path.size(), 0.0);
-    // 从倒数第二个点开始，往前累加路径距离
-    for (int i = path.size() - 2; i >= 0; --i) {
-        // 计算当前点和下一个点之间的欧氏距离
-        double segmentDistance = (path[i + 1] - path[i]).norm();
-        
-        // 当前点到终点的距离 = 下一个点到终点的距离 + 当前段的距离
-        distances[i] = distances[i + 1] + segmentDistance;
-    }
-    return distances;
-}
-
 namespace fast_planner
 {
 KinodynamicAstar2D::~KinodynamicAstar2D()
 {
-  for (int i = 0; i < allocate_num_; ++i)
-  {
-    delete path_node_pool_[i];
-  }
+  for (auto* node : path_node_pool_) delete node;
 }
 
 // init是表明是不是这一次搜索的第一次。
@@ -80,34 +64,42 @@ KinodynamicAstar2D::~KinodynamicAstar2D()
 int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v, Eigen::Vector3d start_a, double start_yaw,
                                Eigen::Vector3d end_pt, Eigen::Vector3d end_v, double end_yaw, bool init, bool dynamic, double time_start, bool gen_search)
 {
-  // 阶段 1：预处理上层拓扑 Guide Path，建立最近邻索引，供启发函数 h 使用。
-  // // ------------现在用topo路径替换JPS来做搜索引导，但是依然使用jps_path_finder_里面的辅助函数--------
-  if(topo_path_.size() >= 2)
-  {
-    // for(const auto pt : topo_path_) std::cout << pt.transpose() << std::endl;
+  return searchUntil(start_pt, start_v, start_a, start_yaw, end_pt, end_v, end_yaw,
+                     init, {}, dynamic, time_start, gen_search);
+}
 
-    // 如果输入的path是稀疏的离散点，则需要下面的稠密处理
-    // jps_path_finder_->reset();
-    // jps_path_finder_->arrangePath(topo_path_);
-    // jps_path_finder_->setZ(start_pt(2));
-    // auto topo_path_points = jps_path_finder_->getJpsPathPoints();
-    // topo_path_distance_ = jps_path_finder_->getJpsPathDistance();
+int KinodynamicAstar2D::searchUntil(Eigen::Vector3d start_pt, Eigen::Vector3d start_v,
+                                    Eigen::Vector3d start_a, double start_yaw,
+                                    Eigen::Vector3d end_pt, Eigen::Vector3d end_v, double end_yaw,
+                                    bool init, const std::function<bool()>& should_stop,
+                                    bool dynamic, double time_start, bool gen_search)
+{
+  const auto expired = [&] { return should_stop && should_stop(); };
+  if (expired()) return TIMED_OUT;
 
-    // 换了一种guide 路径生成方式，这里输入的直接就是稠密离散的路径点
-    const auto& topo_path_points = topo_path_;
-    topo_path_distance_ = computePathDis(topo_path_points);
-
-    pcl::PointCloud<pcl::PointXY>::Ptr path_cloud(new pcl::PointCloud<pcl::PointXY>);
-    pcl::PointXY tmpPoint;    
-    for(const auto& topo_path_point : topo_path_points)
-    {
-      tmpPoint.x = topo_path_point(0);
-      tmpPoint.y = topo_path_point(1);
-      path_cloud->points.emplace_back(tmpPoint);
-      // std::cout << topo_path_point.transpose() << std::endl;
+  // 阶段 1：从终点回推引导路径的剩余长度。限时搜索在启发函数中分段
+  // 查最近点，避免在不可中断的 FLANN 建树或查询中错过制动时限。
+  if (topo_path_.size() >= 2) {
+    topo_path_distance_.resize(topo_path_.size());
+    topo_path_distance_.back() = 0.;
+    for (size_t i = topo_path_.size() - 1; i > 0; --i) {
+      if (i % 32 == 0 && expired()) return TIMED_OUT;
+      topo_path_distance_[i - 1] = topo_path_distance_[i] +
+                                   (topo_path_[i - 1] - topo_path_[i]).norm();
     }
-    JPSPathKdTree.setInputCloud(path_cloud);
+    if (!should_stop) {
+      pcl::PointCloud<pcl::PointXY>::Ptr path_cloud(new pcl::PointCloud<pcl::PointXY>);
+      for (const auto& point : topo_path_) {
+        pcl::PointXY xy;
+        xy.x = point.x();
+        xy.y = point.y();
+        path_cloud->points.push_back(xy);
+      }
+      JPSPathKdTree.setInputCloud(path_cloud);
+    }
   }
+  if (expired()) return TIMED_OUT;
+  if (path_node_pool_.empty() || !edt_environment_ || !edt_environment_->sdf_map_) return NO_PATH;
   start_pt_ = start_pt;
   start_yaw_ = start_yaw;
   end_yaw_ = end_yaw;
@@ -124,21 +116,23 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
   cur_node->g_score = 0.0;
   cur_node->steering_grade = 0;
   // 起点就是在障碍物里面的
-  if(edt_environment_->sdf_map_->getInflateOccupancy2D(start_pt.head(2)) == 1)
+  if (edt_environment_->sdf_map_->getInflateOccupancy2D(start_pt.head(2)) == 1)
   {
+    if (should_stop) return expired() ? TIMED_OUT : NO_PATH;
     ROS_ERROR("the start point is in obsctal");
   }
 
-  Eigen::VectorXd end_state(6);
+  Eigen::Matrix<double, 6, 1> end_state;
   Eigen::Vector3i end_index;
-  double time_to_goal;
+  double heuristic;
 
   end_state.head(2) = end_pt.head(2);
   end_state(2) = end_yaw;
   end_state(3) = end_v.norm();
   end_index = stateToIndex(end_state.head(3));
   // A* 评价函数 f(n)=g(n)+lambda*h(n)，lambda>1 时属于加权 A*。
-  cur_node->f_score = lambda_heu_ * estimateHeuristic(cur_node->state, end_state, time_to_goal) + 0.0;
+  if (!estimateHeuristic(cur_node->state, end_state, heuristic, should_stop)) return TIMED_OUT;
+  cur_node->f_score = lambda_heu_ * heuristic;
   cur_node->node_state = IN_OPEN_SET;
   open_set_.push(cur_node);
   use_node_num_ += 1;
@@ -155,10 +149,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
     expanded_nodes_.insert(cur_node->index, cur_node);
 
   // 通过上一次搜索所用的节点数来判断是否遇到了U型墙
-  PathNodePtr neighbor = NULL;
-  PathNodePtr terminate_node = NULL;
   bool init_search = init;
-  bool init_expand = true;
   // 最终达到终点一定要通过oneshot完成
   const int tolerance_dis = ceil(1 / resolution_);
   // const int tolerance_yaw = ceil(1 / );
@@ -168,6 +159,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
   // 阶段 3：A* 主循环，每次从 OPEN 集取 f 最小的节点。
   while (!open_set_.empty())
   {
+    if (expired()) return TIMED_OUT;
     cur_node = open_set_.top();
 
     // 上面判断到达终点的条件，以及oneshot的触发全部需要修改
@@ -179,56 +171,22 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
                     abs(cur_node->index(1) - end_index(1)) <= tolerance_dis;
     bool need_shot = (cur_node->state.head(2) - end_state.head(2)).norm() <= shot_distance_;
     need_shot = need_shot && (!init_search ); //这里可能再加一个限制
-    if(reach_horizon || need_shot)
-    {
-      if(need_shot)
-      {
-        estimateHeuristic(cur_node->state, end_state, time_to_goal);
-        // ROS_WARN_STREAM("[Shot] Start state: " << cur_node->state.transpose() << ".");
-        // ROS_WARN_STREAM("[Shot]   End state: " << end_state.transpose() << ".");
-        //只在终点附近才OneShot，附近的范围是4m范围，其实不算小了。如果成功，就设置了is_shot_succ_为true
-        computeShotTraj(cur_node->state, end_state, time_to_goal);        
-      }       
-      if(is_shot_succ_)
-      {
-          terminate_node = cur_node;
-          retrievePath(terminate_node);//就是回溯出路径 
-          std::cout << "reach end, ";
-          cout << "use node num: " << use_node_num_ << endl;
-          use_node_num_last_ = use_node_num_;
-          return REACH_END;
+    if (need_shot) {
+      if (!estimateHeuristic(cur_node->state, end_state, heuristic, should_stop)) return TIMED_OUT;
+      if (computeShotTraj(should_stop) == TIMED_OUT) return TIMED_OUT;
+    }
+    if (is_shot_succ_ || reach_horizon || (need_shot && near_end)) {
+      if (!retrievePath(cur_node, should_stop)) return TIMED_OUT;
+      use_node_num_last_ = use_node_num_;
+      const int status = is_shot_succ_ ? REACH_END : reach_horizon ? REACH_HORIZON :
+                         cur_node->parent ? NEAR_END : NO_PATH;
+      if (!should_stop) {
+        const char* reason = status == REACH_END ? "reach end" :
+                             status == REACH_HORIZON ? "reach horizon" :
+                             status == NEAR_END ? "near end" : "no path";
+        cout << reason << ", use node num: " << use_node_num_ << endl;
       }
-      else
-      {
-        if(reach_horizon)
-        {
-          terminate_node = cur_node;
-          retrievePath(terminate_node);//就是回溯出路径
-          std::cout << "reach horizon, ";
-          cout << "use node num: " << use_node_num_ << endl;
-          use_node_num_last_ = use_node_num_;
-          return REACH_HORIZON;
-        }
-        if(near_end)
-        {
-          terminate_node = cur_node;
-          retrievePath(terminate_node);//就是回溯出路径
-          if (cur_node->parent != NULL)//已经到达终点附近
-          {
-            std::cout << "near end, ";
-            cout << "use node num: " << use_node_num_ << endl;
-            use_node_num_last_ = use_node_num_;
-            return NEAR_END;
-          }
-          else
-          {
-            std::cout << "no path, ";
-            cout << "use node num: " << use_node_num_ << endl;
-            use_node_num_last_ = use_node_num_;
-            return NO_PATH;
-          }
-        }
-      }
+      return status;
     }
 
     open_set_.pop();
@@ -268,6 +226,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
     {
       for (int i = -steering_angle_discrete_num_; i <= steering_angle_discrete_num_; ++i)
       {
+        if (expired()) return TIMED_OUT;
         um << max_vel_, steering_angle_rads_[i + steering_angle_discrete_num_];
         inputs.push_back(um);
         // TODO：REVERSE
@@ -287,6 +246,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
     for (int i = 0; i < inputs.size(); ++i)
       for (int j = 0; j < durations.size(); ++j)
       {
+        if (expired()) return TIMED_OUT;
         um = inputs[i];
         double tau = durations[j];
         if(std::abs(um(1)) > 40/57.3) tau = static_cast<int>(floor(5 * init_max_tau_)) * 0.1;///----待修改!!
@@ -300,6 +260,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
         if(show_search_tree_) mid_states_tmp[0] = x0;
         for (int k = 1; k <= (int)round(tau/expand_time_); ++k)
         {
+          if (expired()) return TIMED_OUT;
           stateTransit(x0, xt, um, expand_time_);
           x0 = xt;
           if(show_search_tree_) mid_states_tmp[k] = xt;
@@ -318,12 +279,12 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
         }
         pro_state = xt;
 
-        pro_t = cur_node->time + tau;
+        pro_t = dynamic ? cur_node->time + tau : 0.;
         // TODO: REVERSE。这个必须要考虑其他的情况
         tmp_steering_grade = um(1) / (steering_radian_) * steering_angle_discrete_num_; 
         // Check if in close set
         Eigen::Vector3i pro_id = stateToIndex(pro_state.head(3));
-        int pro_t_id = timeToIndex(pro_t);
+        int pro_t_id = dynamic ? timeToIndex(pro_t) : 0;
         PathNodePtr pro_node = dynamic ? expanded_nodes_.find(pro_id, pro_t_id) : expanded_nodes_.find(pro_id);
         //如果这个lattice状态已经被expaned过了，且在CLOSE_SET里面
         if (pro_node != NULL && pro_node->node_state == IN_CLOSE_SET)
@@ -335,7 +296,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
 
         // Check not in the same voxel
         Eigen::Vector3i diff = pro_id - cur_node->index;
-        int diff_time = pro_t_id - cur_node->time_idx;
+        int diff_time = dynamic ? pro_t_id - cur_node->time_idx : 0;
         if (diff.norm() == 0 && ((!dynamic) || diff_time == 0))
         {
           if (init_search)
@@ -345,10 +306,11 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
 
 
         // 阶段 5：计算候选节点累计代价 g 和优先级 f=g+lambda*h。
-        double time_to_goal, tmp_g_score, tmp_f_score;
+        double tmp_g_score, tmp_f_score;
         tmp_g_score = estimateG(cur_state, cur_node->steering_grade, pro_state, tmp_steering_grade, tau);
         tmp_g_score += cur_node->g_score;
-        tmp_f_score = tmp_g_score + lambda_heu_ * estimateHeuristic(pro_state, end_state, time_to_goal);
+        if (!estimateHeuristic(pro_state, end_state, heuristic, should_stop)) return TIMED_OUT;
+        tmp_f_score = tmp_g_score + lambda_heu_ * heuristic;
 
         // Compare nodes expanded from the same parent，当前的节点作为父节点的情况
         // 在扩展（expand）的时候，有一系列的um（加速度输入）和dt，每个都要计算一条lattice
@@ -357,6 +319,7 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
         bool prune = false;
         for (int j = 0; j < tmp_expand_nodes.size(); ++j)
         {
+          if (j > 0 && j % 32 == 0 && expired()) return TIMED_OUT;
           PathNodePtr expand_node = tmp_expand_nodes[j];
           if ((pro_id - expand_node->index).norm() == 0 && ((!dynamic) || pro_t_id == expand_node->time_idx))
           {
@@ -385,8 +348,11 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
           if (pro_node == NULL)
           {
             if (use_node_num_ >= allocate_num_) {
-              ROS_WARN_STREAM("KinodynamicAstar2D node pool exhausted: "
-                              << use_node_num_ << "/" << allocate_num_);
+              if (expired()) return TIMED_OUT;
+              if (!should_stop) {
+                ROS_WARN_STREAM("KinodynamicAstar2D node pool exhausted: "
+                                << use_node_num_ << "/" << allocate_num_);
+              }
               return NO_PATH;
             }
             pro_node = path_node_pool_[use_node_num_];
@@ -454,9 +420,12 @@ int KinodynamicAstar2D::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v
     // init_search = false;
   }
 
-  cout << "open set empty, no path!" << endl;
-  cout << "use node num: " << use_node_num_ << endl;
-  cout << "iter num: " << iter_num_ << endl;
+  if (expired()) return TIMED_OUT;
+  if (!should_stop) {
+    cout << "open set empty, no path!" << endl;
+    cout << "use node num: " << use_node_num_ << endl;
+    cout << "iter num: " << iter_num_ << endl;
+  }
   return NO_PATH;
 }
 
@@ -515,24 +484,37 @@ void KinodynamicAstar2D::setParam(ros::NodeHandle& nh)
 // 注意，这里的节点，start的节点是没有输出、duration等信息的
 // 后续的节点，储存的state是parent扩展后的，input和duration是扩展parent时用的
 // start节点也是在path_nodes_里面的
-void KinodynamicAstar2D::retrievePath(PathNodePtr end_node)
+bool KinodynamicAstar2D::retrievePath(PathNodePtr end_node, const std::function<bool()>& should_stop)
 {
+  const auto cancelled = [&] {
+    if (!should_stop || !should_stop()) return false;
+    path_nodes_.clear();
+    is_shot_succ_ = false;
+    return true;
+  };
   PathNodePtr cur_node = end_node;
   path_nodes_.push_back(cur_node);
   double expand_len = 0.0;
   while (cur_node->parent != NULL)
   {
+    if (cancelled()) return false;
     expand_len += cur_node->input(0) * cur_node->duration;
     cur_node = cur_node->parent;
     path_nodes_.push_back(cur_node);
   }
   expand_len_ = expand_len;
 
-  reverse(path_nodes_.begin(), path_nodes_.end());
+  for (size_t i = 0; i < path_nodes_.size() / 2; ++i) {
+    if (i % 32 == 0 && cancelled()) return false;
+    std::swap(path_nodes_[i], path_nodes_[path_nodes_.size() - 1 - i]);
+  }
+  return !cancelled();
 }
 
 //这个按照深蓝学院课程第四章推导就有了
-double KinodynamicAstar2D::estimateHeuristic(Eigen::VectorXd x1, Eigen::VectorXd x2, double& optimal_time)
+bool KinodynamicAstar2D::estimateHeuristic(const Eigen::Matrix<double, 6, 1>& x1,
+                                           const Eigen::Matrix<double, 6, 1>& x2,
+                                           double& estimate, const std::function<bool()>& should_stop)
 {
   // 无引导路径时先用欧氏距离；进入目标附近后改用满足最小转弯半径的
   // Dubins 距离，因此 h 同时考虑位置、航向和车辆非完整约束。
@@ -560,12 +542,7 @@ double KinodynamicAstar2D::estimateHeuristic(Eigen::VectorXd x1, Eigen::VectorXd
       float length = dubins_path_length(&path_);
       h = length;
   }
-  // TODO: 这里，是不是用梯形时间分布更好[肯定要考虑这个速度]
-  // 改了，改成匀减速运动的模型
-  // total_t_ = 2 * h / x1(3);
-  // acc_shot_ = (x1(3) - 0) / total_t_;
-  // optimal_time = h / (max_vel_);
-  optimal_time = 0.0;
+  if (should_stop && should_stop()) return false;
   // 这里加入JPS路径or Topo路径作为引导
   // 这里的H项还需要进一步设计
   if(topo_path_.size() >= 2)
@@ -573,15 +550,31 @@ double KinodynamicAstar2D::estimateHeuristic(Eigen::VectorXd x1, Eigen::VectorXd
     // 有 Guide Path 时：h = 沿引导路径到目标的剩余长度
     //                     + 当前状态偏离引导路径的横向距离惩罚。
     // 该项只改变节点排序，不强制轨迹必须经过引导点。
-    std::vector<int> pointIdxNKNSearch(1);
-    std::vector<float> pointNKNSquaredDistance(1);
     pcl::PointXY queryPoint;
     queryPoint.x = x1(0);
     queryPoint.y = x1(1);
-    JPSPathKdTree.nearestKSearch(queryPoint, 1, pointIdxNKNSearch, pointNKNSquaredDistance);
-    float nearDistance = std::sqrt(pointNKNSquaredDistance[0]);
-
-    float dis_to_goal = topo_path_distance_[pointIdxNKNSearch[0]];
+    size_t nearest = 0;
+    float squared = std::numeric_limits<float>::infinity();
+    if (should_stop) {
+      for (size_t i = 0; i < topo_path_.size(); ++i) {
+        if (i > 0 && i % 32 == 0 && should_stop()) return false;
+        const float dx = float(topo_path_[i].x()) - queryPoint.x;
+        const float dy = float(topo_path_[i].y()) - queryPoint.y;
+        const float distance = dx * dx + dy * dy;
+        if (distance < squared) {
+          squared = distance;
+          nearest = i;
+        }
+      }
+    } else {
+      std::vector<int> indices(1);
+      std::vector<float> distances(1);
+      JPSPathKdTree.nearestKSearch(queryPoint, 1, indices, distances);
+      squared = distances[0];
+      nearest = indices[0];
+    }
+    const float nearDistance = std::sqrt(squared);
+    const float dis_to_goal = topo_path_distance_[nearest];
     float dis_to_goal_start = topo_path_distance_[0];
     float dis_to_start = std::max(0.0f, dis_to_goal_start - dis_to_goal);
 
@@ -597,10 +590,46 @@ double KinodynamicAstar2D::estimateHeuristic(Eigen::VectorXd x1, Eigen::VectorXd
   }
   // h = std::max(h, h_topo);
   // std::cout << "h: " << 1.0 * (tie_breaker_) * h << std::endl;
-  return 1.0 * (tie_breaker_) * h;
+  estimate = tie_breaker_ * h;
+  return true;
 }
 
-bool KinodynamicAstar2D::computeShotTraj(Eigen::VectorXd state1, Eigen::VectorXd state2, double time_to_goal)
+bool KinodynamicAstar2D::preferTurn(DubinsPath::DubinsPath& route,
+                                   const Eigen::Vector3d& goal,double advantage) {
+  if (!std::isfinite(advantage) || !advantage || !(route.rho>0.) ||
+      route.type<LSL || route.type>RSR || (route.type<=LSR)==(advantage>0.)) return false;
+  const Eigen::Vector2d delta=goal.head<2>()-Eigen::Vector2d(route.qi[0],route.qi[1]);
+  const double theta=std::atan2(delta.y(),delta.x());
+  const double d=delta.norm()/route.rho;
+  double limit=DubinsPath::dubins_path_length(&route)+std::min(route.rho,std::abs(advantage));
+  const int first=advantage>0.?LSL:RSL;
+  bool changed=false;
+  for (int type=first;type<=first+1;++type) {
+    auto other=route;
+    other.type=type;
+    if (DubinsPath::dubins_words[type](route.qi[2]-theta,goal.z()-theta,d,other.param)!=EDUBOK)
+      continue;
+    const double length=DubinsPath::dubins_path_length(&other);
+    if (length<limit) {
+      route=other;
+      limit=length;
+      changed=true;
+    }
+  }
+  return changed;
+}
+
+bool KinodynamicAstar2D::reconsiderDirectTurn(const Eigen::Vector3d& goal,double advantage) {
+  if (!is_shot_succ_ || path_nodes_.size()!=1 || start_vel_.norm()>.05) return false;
+  const auto original=path_;
+  if (!preferTurn(path_,goal,advantage)) return false;
+  // computeShotTraj writes length/success only after a complete map check.
+  if (computeShotTraj({})==REACH_END) return true;
+  path_=original;
+  return false;
+}
+
+int KinodynamicAstar2D::computeShotTraj(const std::function<bool()>& should_stop)
 {
   // estimateHeuristic() 已用当前状态和目标状态初始化 path_；这里逐段采样做
   // 地图边界及安全距离检查，全部通过后才把 Dubins 段拼入最终输出。
@@ -608,22 +637,23 @@ bool KinodynamicAstar2D::computeShotTraj(Eigen::VectorXd state1, Eigen::VectorXd
   double x = 0.0;
   double move_step_size = resolution_;
   while (x <  length){
+    if (should_stop && should_stop()) return TIMED_OUT;
     double q[3];
     dubins_path_sample(&path_, x, q);
     if (q[0] < origin_(0) || q[0] >= map_size_3d_(0) || q[1] < origin_(1) || q[1] >= map_size_3d_(1))
     {
-      return false;
+      return ONE_SHOT_FAIL;
     }
     Eigen::Vector2d coord(q[0], q[1]);
     if (edt_environment_->sdf_map_->getDistance2D(coord) < obs_dis_)
     {
-      return false;
+      return ONE_SHOT_FAIL;
     }
     x += move_step_size;
   }
   shot_len_ = length; 
   is_shot_succ_ = true;
-  return true;
+  return REACH_END;
 }
 
 //初始化地图
@@ -694,6 +724,7 @@ void KinodynamicAstar2D::reset()
 // 感觉这里就很呆，为什么不用原代码里面地扩展方式？得到地还是多项式，挺方便。或者先拟合为五次多项式也挺好啊
 std::vector<Eigen::Vector3d> KinodynamicAstar2D::getKinoTraj(double& delta_t)
 {
+  if (path_nodes_.empty()) return {};
   // search() 只返回状态码；实际轨迹由本函数从 path_nodes_ 和 path_ 重建。
   vector<Vector3d> state_list;      //总的
   vector<Vector3d> state_list_tmp;  //每一个搜索扩展的
@@ -924,6 +955,7 @@ void KinodynamicAstar2D::getSamples(double& ts, vector<Eigen::Vector3d>& point_s
 std::vector<PathNodePtr> KinodynamicAstar2D::getVisitedNodes()
 {
   vector<PathNodePtr> visited;
+  if (!use_node_num_) return visited;
   visited.assign(path_node_pool_.begin(), path_node_pool_.begin() + use_node_num_ - 1);
   return visited;
 }

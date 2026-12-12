@@ -37,6 +37,7 @@
 #include <plan_env/edt_environment.h>
 #include <plan_env/obj_predictor.h>
 #include <plan_manage/plan_container.hpp>
+#include <plan_manage/traffic.h>
 
 #include <ros/ros.h>
 
@@ -54,7 +55,7 @@ public:
   /* main planning interface */
   bool kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vector3d start_vel, Eigen::Vector3d start_acc,
                          Eigen::Vector3d end_pt, Eigen::Vector3d end_vel, Eigen::Vector3d start_yaw, Eigen::Vector3d end_yaw,
-                         vector<Eigen::Vector3d>& start_change);
+                         vector<Eigen::Vector3d>& start_change,bool* turn_changed=nullptr);
   void TopoPathReplan(Eigen::Vector3d start_pt, Eigen::Vector3d end_pt,
                       Eigen::Vector3d start_yaw, vector<Eigen::Vector3d>& start_change); 
   bool planGlobalTraj(const Eigen::Vector3d& start_pos);//topo用
@@ -68,11 +69,24 @@ public:
   void discardCandidatePlan();
   bool hasActivePlan() const { return local_data_.traj_id_ > 0; }
 
+  bool repairTiming(double elapsed);
+  bool commitRolling(const std::function<bool()>& authorize);
+  bool committedRoutePresent() const {
+    const auto id=traffic_.committedId();
+    return topo_prm_ && topo_prm_->currentGuideMatches(id,traffic_.scoredGuide(id),
+                                                       traffic_.cfg.should_stop);
+  }
+  void reportSwitches() const {
+    if (topo_prm_) ROS_INFO_STREAM("[Traffic] switches=" << topo_prm_->topologySwitchCount()
+        << " reversals=" << topo_prm_->topologyReversalCount());
+  }
+  void discardRolling();
   void initPlanModules(ros::NodeHandle& nh);//初始化规划的模块
   void setGlobalWaypoints(vector<Eigen::Vector3d>& waypoints);//topo用
 
   bool checkTrajCollision(double& distance);
 
+  Traffic traffic_;
   LocalTrajData local_data_;   //存放的是最近一次规划的结果，位置和yaw角的0阶导、1阶导、2阶导都用B样条曲线表示
   CandidatePlan candidate_plan_;  // pending only; never consumed by the controller before commit
   GlobalTrajData global_data_; //给topo用的
@@ -109,6 +123,7 @@ public:
   
 private:
   /* main planning algorithms & modules */
+  vector<Eigen::Vector3d> pending_points_;
   SDFMap::Ptr sdf_map_;
 
   unique_ptr<Astar> geo_path_finder_;

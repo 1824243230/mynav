@@ -7,6 +7,7 @@
 #include <Eigen/Eigen>
 #include <boost/functional/hash.hpp>
 #include <iostream>
+#include <functional>
 #include <map>
 #include <queue>
 #include <string>
@@ -35,7 +36,7 @@ class KinodynamicAstar2D {
  private:
   /* ---------- main data structure ---------- */
   vector<PathNodePtr> path_node_pool_;  // 预分配节点池，容量由 allocate_num 参数决定
-  int use_node_num_, iter_num_, use_node_num_last_ = 0;
+  int use_node_num_ = 0, iter_num_ = 0, use_node_num_last_ = 0;
   int use_JPS_times_ = 0; //要连续使用4次JPS引导
   NodeHashTable expanded_nodes_; // 按离散状态索引保存已发现节点，节点自身区分 OPEN/CLOSED
   std::priority_queue<PathNodePtr, std::vector<PathNodePtr>, NodeComparator>
@@ -103,14 +104,13 @@ class KinodynamicAstar2D {
   Eigen::Vector2i stateToIndex2D(Eigen::Vector2d state);
   Eigen::Vector2d indexToState2D(Eigen::Vector2i index);
   int timeToIndex(double time);
-  void retrievePath(PathNodePtr end_node); // 沿 parent 回溯搜索段
+  bool retrievePath(PathNodePtr end_node, const std::function<bool()>& should_stop); // 沿 parent 回溯搜索段
 
   /* shot trajectory */
   // 检查当前状态到目标状态的 Dubins 解析连接是否无碰撞。
-  bool computeShotTraj(Eigen::VectorXd state1, Eigen::VectorXd state2,
-                       double time_to_goal);
-  double estimateHeuristic(Eigen::VectorXd x1, Eigen::VectorXd x2,
-                           double& optimal_time); // A* 的 h：引导路径代价或欧氏/Dubins 距离
+  int computeShotTraj(const std::function<bool()>& should_stop);
+  bool estimateHeuristic(const Eigen::Matrix<double, 6, 1>& x1, const Eigen::Matrix<double, 6, 1>& x2,
+                         double& estimate, const std::function<bool()>& should_stop); // A* 的 h：引导路径代价或欧氏/Dubins 距离
   // A* 的单段 g：路程，并对转向及转向变化施加惩罚。
   double estimateG(const Eigen::Matrix<double, 6, 1>& state0, const int & steering0,
                   const Eigen::Matrix<double, 6, 1>& state1, const int & steering1,
@@ -127,7 +127,8 @@ class KinodynamicAstar2D {
   KinodynamicAstar2D(){};
   ~KinodynamicAstar2D();
 
-  enum { REACH_HORIZON = 1, REACH_END = 2, NO_PATH = 3, NEAR_END = 4, ONE_SHOT_FAIL = 5 };
+  enum { REACH_HORIZON = 1, REACH_END = 2, NO_PATH = 3, NEAR_END = 4, ONE_SHOT_FAIL = 5,
+         TIMED_OUT = 6 };
 
   /* main API */
   void setParam(ros::NodeHandle& nh);
@@ -153,6 +154,14 @@ class KinodynamicAstar2D {
              Eigen::Vector3d end_pt, Eigen::Vector3d end_vel, double end_yaw, 
              bool init, bool dynamic = false,
              double time_start = -1.0, bool gen_search = 1);
+
+  // Called synchronously. A true predicate aborts this attempt, including
+  // guide preparation, motion checks and Dubins sampling. Reset before reuse.
+  int searchUntil(Eigen::Vector3d start_pt, Eigen::Vector3d start_vel,
+                  Eigen::Vector3d start_acc, double start_yaw,
+                  Eigen::Vector3d end_pt, Eigen::Vector3d end_vel, double end_yaw,
+                  bool init, const std::function<bool()>& should_stop, bool dynamic = false,
+                  double time_start = -1.0, bool gen_search = true);
 
   void setEnvironment(const EDTEnvironment::Ptr& env);
 
@@ -183,6 +192,11 @@ class KinodynamicAstar2D {
   }
   vector<Eigen::Vector4d> getSearchTree();
   double getSteerRadius() {return steering_radius_;}
+  // Positive clearance advantage favours left. Both poses and the
+  // turning radius are fixed. Only a direct shot from rest can change.
+  static bool preferTurn(DubinsPath::DubinsPath& route,const Eigen::Vector3d& goal,
+                         double advantage);
+  bool reconsiderDirectTurn(const Eigen::Vector3d& goal,double advantage);
   typedef shared_ptr<KinodynamicAstar2D> Ptr;
 
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW

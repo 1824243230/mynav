@@ -31,7 +31,6 @@ catkin_package(
 
 include_directories(
   include
-  "include/car_mpc.hpp"
   ${EIGEN3_INCLUDE_DIR}
   ${catkin_INCLUDE_DIRS}
 )
@@ -48,3 +47,14 @@ target_link_libraries(${PROJECT_NAME}_nodelet
 add_dependencies(${PROJECT_NAME}_nodelet
   ${catkin_EXPORTED_TARGETS}
 )
+# car_mpc consumes plan_manage/Bspline.h, but does not link planner internals.
+if(TARGET plan_manage_generate_messages_cpp)
+  add_dependencies(${PROJECT_NAME}_nodelet plan_manage_generate_messages_cpp)
+endif()
+
+if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(car_mpc_safety_test test/command_safety_test.cpp)
+  if(TARGET car_mpc_safety_test)
+    target_link_libraries(car_mpc_safety_test osqp::osqp)
+  endif()
+endif()

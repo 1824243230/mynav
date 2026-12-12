@@ -5,6 +5,7 @@
 
 #include <deque>
 #include "iosqp.hpp"
+#include "command_safety.hpp"
 
 #include "bspline/non_uniform_bspline.h"
 #include "nav_msgs/Odometry.h"
@@ -45,7 +46,7 @@ class CarMpc {
   double v_max_, a_max_, delta_max_, ddelta_max_;//bound约束
   double delay_;//延迟
 
-  bool path_direction_ = 1;//1表示前进
+  bool reversing_ = false;
   bool if_printf_ = false;
 
   vector<fast_planner::NonUniformBspline> traj_;//参考轨迹
@@ -138,12 +139,10 @@ class CarMpc {
     Eigen::Vector3d vel = traj_[1].evaluateDeBoorT(t0);
     x = pos(0);
     y = pos(1);
-    v = vel.head(2).norm();
-
-    double yaw = traj_[3].evaluateDeBoorT(t0)[0];
-    phi = yaw;
-    double yawdot = traj_[4].evaluateDeBoorT(t0)[0];
-    delta = atan2(ll_ * yawdot / (v) , 1.0);
+    phi = traj_[3].evaluateDeBoorT(t0)[0];
+    const double yawdot = traj_[4].evaluateDeBoorT(t0)[0];
+    v = (reversing_ ? -1.0 : 1.0) * vel.head<2>().norm();
+    delta = steeringReference(v, yawdot, ll_, delta_max_);
     if(t0 >= traj_duration_)
     {
       v = 0;
@@ -212,7 +211,7 @@ class CarMpc {
     }
 #endif
 
-    delta_max_ /= (57.3); //ERROR,这里的设置是有问题的。设置为1附近就差不多
+    delta_max_ *= M_PI / 180.0;
     // delta_max_ *= 1.2;
     desired_v_ = v_max_;
 
@@ -307,54 +306,14 @@ class CarMpc {
     }
   }
 
-  // bool check_goal(const VectorX& x0)
-  // {
-  //   Eigen::Vector2d dxy = s_(s_.arcL(), 1);
-  //   double phi = atan2(dxy.y(), dxy.x());
-  //   if(path_direction_ == 0) phi -= M_PI;
-  //   if (phi - x0(2) > M_PI) {
-  //     phi -= 2 * M_PI;
-  //   } else if (phi - x0(2) < -M_PI) {
-  //     phi += 2 * M_PI;
-  //   } 
-    
-  //   Eigen::Vector2d gxy = s_(s_.arcL(), 0);
-  //   double dx = gxy.x() - x0.x();
-  //   double dy = gxy.y() - x0.y();
-  //   std::cout << "dxy: " <<  (dx * dx + dy * dy) << ", v: " << std::abs(x0(3));
-  //   std::cout << ", std::abs(phi - x0(2)): " << std::abs(phi - x0(2)) << std::endl;
-  //   if((dx * dx + dy * dy) < 0.1 * 0.1 && std::abs(x0(3)) < 0.03 && std::abs(phi - x0(2)) < 0.05) return true;
-
-  //   return false;
-  // }
-  //TODO: 
-  bool check_goal(const double &tc, const VectorX &x0)
-  {
-    //需要检查一下速度是不是已经降下来了
-    // if(tc >)
-    return false;
-
-  }
-
-
-  int solveQP(const VectorX& x0_observe, const double & tc) {
+  int solveQP(const VectorX& x0_observe, double tc, const SteeringRange& steering) {
+    if (!x0_observe.allFinite() || !std::isfinite(tc)) return OSQP_UNSOLVED;
     auto x0 = x0_observe;
     x0_observe_ = x0_observe;
-    //这是XX的约束，由预测出来的delta，结合ddelta_max来确定delta的上下界？
-    lu_.coeffRef(2, 0) = predictInput_.front()(1) - ddelta_max_ * dt_;
-    uu_.coeffRef(2, 0) = predictInput_.front()(1) + ddelta_max_ * dt_;
-    bool arrive_goal = check_goal(tc, x0);
-    // std::cout << "arrive the goal ?? : " << arrive_goal << std::endl;
-    if(arrive_goal)
-    {
-      // for (int i = 0; i < N_; ++i) 
-      // {
-      //   predictInput_[i] = VectorU::Zero();
-      //   predictState_[i] = predictMat.col(i);
-      // }
-      std::cout << "到达终点时的状态为：" << x0.transpose() << std::endl;
-      return 2;//表示已经到达终点了
-    }
+    // First move is relative to the applied steering at the control rate.
+    // Later moves are constrained at the MPC prediction rate.
+    lu_.coeffRef(2, 0) = steering.low;
+    uu_.coeffRef(2, 0) = steering.high;
     // set BB, AA, gg
     Eigen::MatrixXd BB, AA, gg;
     BB.setZero(n * N_, m * N_);
@@ -368,6 +327,8 @@ class CarMpc {
     qx.resize(n * N_, 1);
     for (int i = 0; i < N_; ++i) {
       calLinPoint(t0, x, y, phi, v, delta);
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(phi) ||
+          !std::isfinite(v) || !std::isfinite(delta)) return OSQP_UNSOLVED;
       // check 当前状态和traj t0时的状态
       if(i == 0)
       {
@@ -488,18 +449,16 @@ class CarMpc {
     Eigen::VectorXd q_d = q_.toDense();
     Eigen::VectorXd l_d = l_.toDense();
     Eigen::VectorXd u_d = u_.toDense();
-    qpSolver_.setMats(P_, q_d, A_, l_d, u_d);
-    qpSolver_.solve();
-    int ret = qpSolver_.getStatus();
-    if (ret != 1) {
-      ROS_ERROR_STREAM("fail to solve QP! ret: " << ret);
-      return ret;
-    }
-    //将很长的向量映射为矩阵
-    //qpSolver_求解的只是input u，而状态x是计算出来的
+    if (!q_d.allFinite() || !l_d.allFinite() || !u_d.allFinite() ||
+        qpSolver_.setMats(P_, q_d, A_, l_d, u_d) != 0 || qpSolver_.solve() != 0)
+      return OSQP_UNSOLVED;
+    const int ret = qpSolver_.getStatus();
+    if (ret != OSQP_SOLVED) return ret;
     Eigen::VectorXd sol = qpSolver_.getPrimalSol();
+    if (sol.size() != m * N_ || !sol.allFinite()) return OSQP_UNSOLVED;
     Eigen::MatrixXd solMat = Eigen::Map<const Eigen::MatrixXd>(sol.data(), m, N_);
     Eigen::VectorXd solState = BB * sol + AA * x0 + gg;
+    if (!solState.allFinite()) return OSQP_UNSOLVED;
     Eigen::MatrixXd predictMat = Eigen::Map<const Eigen::MatrixXd>(solState.data(), n, N_);
     //然后将矩阵放到vector中去
     for (int i = 0; i < N_; ++i) {
@@ -589,6 +548,7 @@ class CarMpc {
   void setBsplineTraj(const vector<NonUniformBspline> &traj)
   {
     traj_ = traj;
+    reversing_ = isReverseTrajectory(traj_[0].getControlPoint(), traj_[3].getControlPoint());
     traj_duration_ = traj_[0].getTimeSum();
     ROS_WARN("Set New Traj!!");
   }

@@ -21,10 +21,12 @@ class IOSQP {
             pData(nullptr) {
     pSettings = (OSQPSettings *)c_malloc(sizeof(OSQPSettings));
     pData = (OSQPData *)c_malloc(sizeof(OSQPData));
-    if (pSettings) {
-      osqp_set_default_settings(pSettings);
-      pSettings->verbose = false;  // 禁止打印优化信息
+    if (!pSettings || !pData) {
+      if (pData) c_free(pData);
+      if (pSettings) c_free(pSettings);
+      throw std::bad_alloc();
     }
+    osqp_set_default_settings(pSettings);
     pSettings->verbose = false;  // 禁止打印优化信息
   }
 
@@ -46,9 +48,10 @@ class IOSQP {
                        Eigen::VectorXd &u,
                        const double &eps_abs = 1e-3,
                        const double &eps_rel = 1e-3) {
-    if (pWork)
+    if (pWork) {
       osqp_cleanup(pWork);
-
+      pWork = nullptr;
+    }
     P = P.triangularView<Eigen::Upper>();
     P.makeCompressed();
     A.makeCompressed();
@@ -88,7 +91,7 @@ class IOSQP {
     pSettings->eps_abs = eps_abs;
     pSettings->eps_rel = eps_rel;
 
-    c_int exitflag = osqp_setup(&pWork, pData, pSettings);
+    c_int exitflag = pData->A && pData->P ? osqp_setup(&pWork, pData, pSettings) : -1;
 
     if (pData->A)
       c_free(pData->A);
@@ -99,14 +102,16 @@ class IOSQP {
   }
 
   inline c_int solve() const {
-    return osqp_solve(pWork);
+    return pWork ? osqp_solve(pWork) : -1;
   }
 
   inline c_int getStatus() const {
-    return pWork->info->status_val;
+    return pWork && pWork->info ? pWork->info->status_val : OSQP_UNSOLVED;
   }
 
   inline Eigen::VectorXd getPrimalSol() const {
+    if (getStatus() != OSQP_SOLVED || !pWork->solution || !pWork->solution->x)
+      return {};
     return Eigen::Map<const Eigen::VectorXd>(pWork->solution->x,
                                              pWork->data->n);
   }

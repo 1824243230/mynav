@@ -1,5 +1,6 @@
 <launch>
   <arg name="sim_pose"/>
+  <arg name="brake_on_timeout" default="false"/>
   <arg name="used_odom_name"/>
   <arg name="wheel_base_"/>  
   <arg name="max_steering_angel_"/>  
@@ -52,6 +53,7 @@
       <param name="simulator/phi" value="$(arg init_phi)"/>
       <param name="simulator/wheel_base"   value="$(arg wheel_base_)"/>
       <param name="simulator/Diff_Model" value="$(arg Diff_Model)"/>
+      <param if="$(arg brake_on_timeout)" name="simulator/timeout_deceleration" value="$(arg max_acc)" type="double"/>
       <param name="rate/odom" value="200.0"/>
 
       <param name="simulator/offset_gazebo_world_x" value="$(arg offset_gazebo_world_x)" type="double"/>

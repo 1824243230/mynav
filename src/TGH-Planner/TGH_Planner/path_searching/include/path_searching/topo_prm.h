@@ -30,6 +30,7 @@
 #include <plan_env/raycast.h>
 #include <random>
 #include <array>
+#include <functional>
 #include <memory>
 #include <visualization_msgs/Marker.h>
 #include <visualization_msgs/MarkerArray.h>
@@ -55,7 +56,6 @@ public:
   double risk = 0.0;
   double curvature_cost = 0.0;
   double total_cost = std::numeric_limits<double>::max();
-  TCBSScore tcbs_score;
   std::vector<RiskEdge> risk_edges;
   bool safty = true;
   std::pair<vector<Eigen::Vector3d>, vector<Eigen::Vector3d>> path_break = {}; // first是从起点到断点的路径，second是从断点到终点的路径
@@ -195,6 +195,7 @@ public:
 
 class TopologyPRM {
 private:
+  friend class TopologyDeadlineTest;
   /* data */
   EDTEnvironment::Ptr edt_environment_;  // environment representation
 
@@ -236,7 +237,7 @@ private:
   bool parallel_shortcut_;
   RiskAwareEdge::Ptr risk_aware_edge_;
   std::unique_ptr<RiskAwareGraphManager> risk_aware_graph_manager_;
-  RiskAwarePathSelector::Ptr risk_aware_path_selector_;
+  RiskAwarePathSelector::Ptr risk_aware_path_selector_{new RiskAwarePathSelector};
   PathReliabilityEvaluator::Ptr path_reliability_evaluator_;
 
   /* create topological roadmap */
@@ -255,7 +256,8 @@ private:
                       Eigen::Vector3d pt);  // test redundancy with existing
                                             // connection between two guard
   bool lineVisib(const Eigen::Vector3d& p1, const Eigen::Vector3d& p2, double thresh,
-                 Eigen::Vector3d& pc, int caster_id = 0, int skip_mode = 0);
+                 Eigen::Vector3d& pc, int caster_id = 0, int skip_mode = 0,
+                 const std::function<bool()>& stop = {});
   bool lineVisib2(const Eigen::Vector3d& p1, const Eigen::Vector3d& p2, double thresh,
                             Eigen::Vector3d& pc, int caster_id);
   bool triangleVisib(Eigen::Vector3d pt, Eigen::Vector3d p1, Eigen::Vector3d p2);
@@ -263,25 +265,24 @@ private:
 
   void depthFirstSearch(vector<GraphNode::Ptr>& vis);
   void depthFirstSearchBid(vector<GraphNode::Ptr>& vis1, vector<GraphNode::Ptr>& vis2, const bool& dirState);
-  vector<Eigen::Vector3d> discretizeLine(Eigen::Vector3d p1, Eigen::Vector3d p2);
+  vector<Eigen::Vector3d> discretizeLine(Eigen::Vector3d p1, Eigen::Vector3d p2,
+                                        const std::function<bool()>& stop = {});
   vector<vector<Eigen::Vector3d>> discretizePaths(vector<vector<Eigen::Vector3d>>& path);
 
-  vector<Eigen::Vector3d> discretizePath(const vector<Eigen::Vector3d>& path);
+  vector<Eigen::Vector3d> discretizePath(const vector<Eigen::Vector3d>& path,
+                                        const std::function<bool()>& stop = {});
   void shortcutPath(const vector<Eigen::Vector3d>& path, int path_id, int iter_num = 2);
   void shortcutPath(const int& path_id, const bool& inFront, const int& iter_num = 4);
-  vector<Eigen::Vector3d> discretizePath(const vector<Eigen::Vector3d>& path, int pt_num);
+  vector<Eigen::Vector3d> discretizePath(const vector<Eigen::Vector3d>& path, int pt_num,
+                                        const std::function<bool()>& stop = {});
   bool sameTopoPath(const vector<Eigen::Vector3d>& path1, const vector<Eigen::Vector3d>& path2,
-                    double thresh, bool preprocess = false);
+                    double thresh, bool preprocess = false,
+                    const std::function<bool()>& stop = {});
   Eigen::Vector3d getOrthoPoint(const vector<Eigen::Vector3d>& path);
 
   int shortestPath(vector<vector<Eigen::Vector3d>>& paths);
   RiskPathCost evaluatePathCost(const vector<Eigen::Vector3d>& path) const;
   void updatePathCost(TopoPath& path);
-  bool isBetterTCBSCandidate(const TopoPath& candidate,
-                             const TopoPath* best) const;
-  void findBestTCBSCandidates(const vector<TopoPath*>& candidates,
-                              int& keep_index,
-                              int& challenger_index);
   void logPathCosts() const;
 
   //QHB: For 2D
@@ -327,14 +328,6 @@ private:
   // never consulted by candidate scoring or topology selection.
   std::vector<Eigen::Vector3d> previous_committed_topology_;
 
-  enum class TCBSPendingDecision {
-    NONE,
-    INITIAL,
-    KEEP,
-    SWITCH,
-    FORCE_SWITCH
-  };
-
   struct TCBSStatistics {
     uint64_t planning_cycle_count = 0;
     uint64_t topology_switch_count = 0;
@@ -358,6 +351,7 @@ private:
 
   bool pathIntersectsDirtyRegion(const std::vector<Eigen::Vector3d>& path,
                                  const DynaVoro::MapChangeSet& changes) const;
+  const TopoPath* findGuide(std::uint64_t id) const;
 public:
   double clearance_;
   double clearance_line_;
@@ -402,12 +396,24 @@ public:
   void findDubinsShot(const vector<Eigen::Vector3d>& path, const int& path_id,
                       const Eigen::Vector3d& start_state, const double& radius);
   vector<Eigen::Vector3d> findDubinsShots(const Eigen::Vector3d& start_state, const double& radius);
-  vector<Eigen::Vector3d> findGuidePath(const Eigen::Vector3d& start_state, vector<Eigen::Vector3d>& path_pts_sprase);
+  vector<Eigen::Vector3d> findGuidePath(const Eigen::Vector3d& start_state,
+                                       vector<Eigen::Vector3d>& path_pts_sprase,
+                                       const std::function<bool()>& stop = {});
   // 返回是否需要重新规划；关闭图管理开关时始终返回 false。
   bool updateGraphManagement(const Eigen::Vector3d& robot_pose);
   bool graphManagementEnabled() const;
+  void setTemporalEvaluator(TemporalEvaluator evaluator, std::size_t max_candidates = 3);
+  std::uint64_t pendingPathId() const { return pending_path_id_; }
+  std::uint64_t topologySwitchCount() const { return tcbs_statistics_.topology_switch_count; }
+  std::uint64_t topologyReversalCount() const { return tcbs_statistics_.topology_reversal_count; }
+  bool currentGuideMatches(std::uint64_t id, const vector<Eigen::Vector3d>& pts,
+                           const std::function<bool()>& stop={});
+  // Release a proposal without rejecting either its timing or its geometry.
+  void discardPendingGuidePath();
   void commitGuidePath(const vector<Eigen::Vector3d>& accepted_path);
-  bool tryCommitGuidePath(const vector<Eigen::Vector3d>& accepted_path);
+  bool tryCommitGuidePath(const vector<Eigen::Vector3d>& accepted_path,
+                          const std::function<bool()>& stop = {},
+                          const std::function<bool()>& authorize = {});
   bool rejectPendingGuidePath();
   vector<vector<Eigen::Vector3d>> getPathContainer(const int& label = 0);
   vector<TopologicalPathCost> getPathCosts(const int& label = 0) const;

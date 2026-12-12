@@ -49,7 +49,8 @@ using fast_planner::NonUniformBspline;
 bool receive_traj_ = false;
 bool traj_record_switch_ = false;
 bool is_storing_ = false;
-std::ofstream traj_cmd_file_, traj_real_file_; 
+std::ofstream traj_cmd_file_, traj_real_file_;
+std::string traj_record_dir_;
 vector<NonUniformBspline> traj_;
 double traj_duration_ = 0.0;
 ros::Time start_time_(0);
@@ -347,6 +348,18 @@ bool traj_record_trig(common_srvs::traj_record::Request &req,
 {
   if(req.start_record == true)
   {
+    // Starting a simulation or an ablation must not truncate prior recordings.
+    if (!traj_cmd_file_.is_open()) {
+      traj_cmd_file_.open(traj_record_dir_ + "traj_cmd.txt");
+      traj_real_file_.open(traj_record_dir_ + "traj_real.txt");
+      if (!traj_cmd_file_ || !traj_real_file_) {
+        ROS_ERROR_STREAM("Unable to record trajectory in " << traj_record_dir_);
+        if (traj_cmd_file_.is_open()) traj_cmd_file_.close();
+        if (traj_real_file_.is_open()) traj_real_file_.close();
+        res.success = false;
+        return true;
+      }
+    }
     ROS_WARN("Will record traj info when next Bspline come!");
     traj_record_switch_ = true;
   }
@@ -379,15 +392,7 @@ int main(int argc, char** argv) {
   traj_cmd_pub = node.advertise<visualization_msgs::Marker>("planning/travel_traj_cmd", 10);
   vel_pub_ = nh.advertise<std_msgs::Float64>("vel_value", 100);
   traj_record_pub_ = nh.advertiseService("/planning/traj_record", traj_record_trig);
-  std::string traj_real_file_path = file_path + "Utils/traj_analysis/traj_real.txt";
-  std::string traj_cmd_file_path = file_path + "Utils/traj_analysis/traj_cmd.txt";
-
-  traj_cmd_file_.open(traj_cmd_file_path.c_str(), std::ios::out);
-  traj_real_file_.open(traj_real_file_path.c_str(), std::ios::out);
-  if(!traj_cmd_file_.is_open() || !traj_real_file_.is_open())
-  {
-    ROS_ERROR_STREAM("Unable to open file to save traj info! at: " << traj_real_file_path);
-  }
+  traj_record_dir_ = file_path + "Utils/traj_analysis/";
 
 
   ros::Timer cmd_timer = node.createTimer(ros::Duration(0.01), cmdCallback);

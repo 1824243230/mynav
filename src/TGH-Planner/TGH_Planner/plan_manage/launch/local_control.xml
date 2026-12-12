@@ -1,0 +1,49 @@
+<launch>
+  <arg name="B_Spline_LocalPlanner"/>
+  <arg name="Diff_Model"/>
+  <arg name="sim_pose"/>
+  <arg name="wheel_base"/>
+  <arg name="max_steering_angel"/>
+  <arg name="max_vel"/>
+  <arg name="max_acc"/>
+  <arg name="odom_topic"/>
+  <arg name="enable_dpcbf"/>
+  <arg name="obstacles_topic"/>
+  <arg name="mpc_prefix" default="xterm -e"/>
+
+  <!-- Remap only the nominal controller. Never remap the vehicle or the filter output. -->
+  <group if="$(arg B_Spline_LocalPlanner)">
+    <include file="$(find car_mpc)/launch/car_mpc.launch">
+      <arg name="wheel_base_" value="$(arg wheel_base)"/>
+      <arg name="max_steering_angel_" value="$(arg max_steering_angel)"/>
+      <arg name="max_vel" value="$(arg max_vel)"/>
+      <arg name="max_acc" value="$(arg max_acc)"/>
+      <arg name="odometry_topic" value="$(arg odom_topic)"/>
+      <arg name="Diff_Model" value="$(eval Diff_Model or not sim_pose)"/>
+      <arg name="mpc_prefix" value="$(arg mpc_prefix)"/>
+      <arg name="car_cmd" if="$(arg enable_dpcbf)" value="/dpcbf/nominal_car_cmd"/>
+      <arg name="car_cmd_ros" if="$(arg enable_dpcbf)" value="/dpcbf/nominal_cmd_vel"/>
+    </include>
+  </group>
+  <group unless="$(arg B_Spline_LocalPlanner)">
+    <remap if="$(arg enable_dpcbf)" from="/cmd_vel" to="/dpcbf/nominal_cmd_vel"/>
+    <include file="$(find local_planner)/launch/cmu_local_planner.launch">
+      <arg name="stateEstimationTopic" value="$(arg odom_topic)"/>
+      <arg name="max_vel" value="$(arg max_vel)"/>
+      <arg name="max_acc" value="$(arg max_acc)"/>
+    </include>
+  </group>
+
+  <!-- Only the RK4 bicycle simulator consumes acceleration and steering. -->
+  <include if="$(arg enable_dpcbf)" file="$(find dpcbf)/launch/filter.launch">
+    <arg name="bicycle" value="$(eval B_Spline_LocalPlanner and sim_pose and not Diff_Model)"/>
+    <arg name="control_period" value="$(eval 0.01 if B_Spline_LocalPlanner else 0.02)"/>
+    <arg name="max_yaw_rate" value="$(eval max_vel / wheel_base if B_Spline_LocalPlanner else pi / 3)"/>
+    <arg name="wheel_base" value="$(arg wheel_base)"/>
+    <arg name="max_steering_deg" value="$(arg max_steering_angel)"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
+    <arg name="odometry_topic" value="$(arg odom_topic)"/>
+    <arg name="obstacles_topic" value="$(arg obstacles_topic)"/>
+  </include>
+</launch>
