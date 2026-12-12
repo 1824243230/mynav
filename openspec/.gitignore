@@ -1,0 +1,3 @@
+# total-design 本地状态：全部可从文件系统事实推导，不进版本库
+.td-state/
+todo.md

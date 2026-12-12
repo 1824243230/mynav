@@ -78,6 +78,10 @@
   <exec_depend>traj_utils</exec_depend>
   <exec_depend>common_srvs</exec_depend>
   <exec_depend>dynavoro</exec_depend>
+  <depend>dpcbf</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <test_depend>rostest</test_depend>
 
   <!-- The export tag contains other, unspecified, tags -->
   <export>

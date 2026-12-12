@@ -27,12 +27,21 @@
   <arg name="clearance_all" default="0.3"/>
   <arg name="B_Spline_LocalPlanner"/>
   <arg name="enable_tcbs" default="false"/>
+  <arg name="traffic_level" default="0"/>
+  <arg name="watch_parked" default="false"/>
+  <arg name="traffic_forecast" default="false"/>
+  <arg name="dpcbf_obstacles_topic" default="/dynamic/obstacles"/>
   <arg name="eta_switch" default="0.15"/>
 
   <arg name="FilePath"/>
   <!-- main node -->
   <node pkg="plan_manage" name="fast_planner_node" type="fast_planner_node" output="screen">
     <rosparam command="load" file="$(find plan_env)/config/risk_map.yaml"/>
+    <rosparam command="load" file="$(find plan_manage)/config/traffic.yaml"/>
+    <param name="traffic/level" value="$(arg traffic_level)" type="int"/>
+    <param name="traffic/watch_parked" value="$(arg watch_parked)" type="bool"/>
+    <param name="traffic/use_forecast" value="$(arg traffic_forecast)" type="bool"/>
+    <remap from="/dynamic/obstacles" to="$(arg dpcbf_obstacles_topic)"/>
     <!-- Launch arguments override YAML defaults for TCBS ablation runs. -->
     <param name="risk_aware_path_selector/enable_tcbs" value="$(arg enable_tcbs)" type="bool"/>
     <param name="risk_aware_path_selector/eta_switch" value="$(arg eta_switch)" type="double"/>

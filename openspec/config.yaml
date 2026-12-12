@@ -1,0 +1,18 @@
+schema: spec-driven
+context: |
+  mynav 是面向非完整约束移动机器人的 ROS 1 Noetic 导航项目。仓库根目录也是 catkin 工作空间。
+  主要环境为 Ubuntu 20.04、C++17、Python 3、Eigen、PCL、OpenCV、OSQP、Gazebo 和 RViz。
+
+  src/TGH-Planner/TGH_Planner 负责地图与距离场、风险感知拓扑选路、运动学搜索、
+  B 样条优化、动态障碍物时空预测和重规划。plan_manage 负责协调各阶段。
+  src/TGH-Planner/car_simulator 下的 car_mpc 跟踪轨迹，dpcbf 对控制指令实施动态避障过滤。
+  src/safe_control 是独立的 Python 算法参考仓库。ROS 运行时使用工作空间中的 C++ DPCBF 实现。
+
+  ROS 消息、话题与 launch 参数是规划、控制和仿真之间的接口。障碍物快照使用 world 坐标系、
+  ROS 时间戳和绝对速度，单位为米、秒和弧度。演示可提供脚本轨迹预告，外部跟踪数据可能只有实时快照。
+  评估动态避障时分别记录到达情况、最小保护余量和等待期间的侵入时长，覆盖停车、换目标和到达后让行。
+
+  构建使用 ./build_tgh.sh，随后加载 devel/setup.bash。包级测试采用 catkin、gtest、rostest 和 Python unittest。
+  演示入口为 roslaunch plan_manage kino_replan.launch dpcbf_demo:=true traffic_level:=4。
+  无界面回放使用 bash docs/dpcbf/run_ros.sh replay 4，场景和指标定义见 docs/dpcbf/IMPLEMENTATION.md。
+  build/、devel/、install/、logs/ 和 .ros/ 存放本机构建或运行产物。

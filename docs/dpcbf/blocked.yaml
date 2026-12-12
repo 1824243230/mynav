@@ -1,0 +1,4 @@
+# Hold a point 1.6 m before the goal for five seconds at the first turn.
+tracks:
+  - {start: [17.4, -4.0], end: [17.4, 0.0], speed: 0.65, radius: 0.35, pause: 5.0}
+  - {start: [12.0, 3.1], end: [2.0, 3.1], speed: 1.4, radius: 0.30, pause: 0.5}

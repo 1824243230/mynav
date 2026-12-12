@@ -1,0 +1,1775 @@
+{
+  "before": [
+    {
+      "active_seconds": 13.907999999999447,
+      "arrival_monitor_s": 10.0,
+      "arrival_s": 7.174999999999727,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 12.672000000000025,
+      "bspline_count": 7,
+      "clearance_plans": 0,
+      "closest": 0.005609363926666333,
+      "correction_cost_integral": 4.507081134327187,
+      "elapsed": 17.174999999999727,
+      "enable_tcbs": false,
+      "end": 2674.185,
+      "endpoint_pairs": 7,
+      "final_speed": 0.0,
+      "final_xy": [
+        -39.005609363926666,
+        5.413463180397261e-07
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -39.0,
+        0.0
+      ],
+      "goal_error": 0.0056093639527883534,
+      "hold_count": 1,
+      "hold_min_margin": -0.7293906360733337,
+      "hold_negative_margin_s": 1.4850574522783513,
+      "hold_seconds": 10.869000000000142,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": -0.7293906360733337,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          5.413465005120466e-07
+        ],
+        "physical_gap": -0.6943906360733336,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -39.005609363926666,
+          5.413463180397261e-07
+        ],
+        "snapshot_s": 11.380999999999858,
+        "stopped": true,
+        "time_s": 11.392389576448295
+      },
+      "max_abs_y": 0.000978852985277728,
+      "max_visible": 1,
+      "min_applied_margin": -2.220446049250313e-16,
+      "min_budget_margin": -0.343160137745879,
+      "min_dpcbf_margin": 0.9943811595983982,
+      "min_h": 0.008811576108657349,
+      "min_margin": -0.7293906360733337,
+      "monitor_complete": true,
+      "monitored_s": 10.0,
+      "negative_margin_s": 1.4850574522783513,
+      "nominal_mean_error_m": 0.20767594061307876,
+      "obstacle_coverage_s": 17.174999999999727,
+      "obstacle_frames": 515,
+      "ok": false,
+      "p95_ms": 13.222755000000001,
+      "p99_ms": 13.222755000000001,
+      "post_arrival_min_margin": -0.7293906360733337,
+      "post_arrival_negative_margin_s": 1.4850574522783513,
+      "post_arrival_worst_event": {
+        "hold": true,
+        "margin": -0.7293906360733337,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          5.413465005120466e-07
+        ],
+        "physical_gap": -0.6943906360733336,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -39.005609363926666,
+          5.413463180397261e-07
+        ],
+        "snapshot_s": 11.380999999999858,
+        "stopped": true,
+        "time_s": 11.392389576448295
+      },
+      "predicted_mean_error_m": 0.32284579342002145,
+      "reason_seconds": {
+        "corrected": 3.039999999999509,
+        "hold": 10.867999999999938,
+        "nominal": 2.6580000000003565
+      },
+      "scenario": "waiting",
+      "settled_seconds": 11.0,
+      "speed_scales": {
+        "0.4": 1,
+        "0.469": 2,
+        "0.68": 4
+      },
+      "start": 2657.01,
+      "status_count": 1658,
+      "status_gap_seconds": 0.6089999999999236,
+      "stopped_min_margin": -0.7293906360733337,
+      "stopped_negative_margin_s": 1.4850574522783513,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": -0.7293906360733337,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          5.413465005120466e-07
+        ],
+        "physical_gap": -0.6943906360733336,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -39.005609363926666,
+          5.413463180397261e-07
+        ],
+        "snapshot_s": 11.380999999999858,
+        "stopped": true,
+        "time_s": 11.392389576448295
+      },
+      "time_plans": 7,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 0.6399999999998727,
+      "worst_event": {
+        "hold": true,
+        "margin": -0.7293906360733337,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          5.413465005120466e-07
+        ],
+        "physical_gap": -0.6943906360733336,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -39.005609363926666,
+          5.413463180397261e-07
+        ],
+        "snapshot_s": 11.380999999999858,
+        "stopped": true,
+        "time_s": 11.392389576448295
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 75.1810000000005,
+      "arrival_monitor_s": 12.0,
+      "arrival_s": null,
+      "arrived": false,
+      "bicycle": true,
+      "braking_seconds": 54.10199999999986,
+      "bspline_count": 54,
+      "clearance_plans": 0,
+      "closest": 0.0028992530554035056,
+      "correction_cost_integral": 56.74286547471117,
+      "elapsed": 80.04199999999992,
+      "enable_tcbs": false,
+      "end": 2736.989,
+      "endpoint_pairs": 52,
+      "final_speed": 0.5011199045060359,
+      "final_xy": [
+        -39.08680076979293,
+        1.6272213179112591
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -38.962,
+        -0.857
+      ],
+      "goal_error": 2.4873541743197047,
+      "hold_count": 10,
+      "hold_min_margin": -0.7321007469445965,
+      "hold_negative_margin_s": 6.747920703214081,
+      "hold_seconds": 41.878000000000156,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": -0.7321007469445965,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.569690748448801
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -2.1161073880405183
+        ],
+        "physical_gap": -0.6971007469445964,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -38.9971007469446,
+          -2.116107388040629
+        ],
+        "snapshot_s": 50.44200000000001,
+        "stopped": true,
+        "time_s": 50.459402629845954
+      },
+      "max_abs_y": 3.6353735610110753,
+      "max_visible": 12,
+      "min_applied_margin": -4.440892098500626e-16,
+      "min_budget_margin": -0.7450755758200386,
+      "min_dpcbf_margin": -0.006528382732267005,
+      "min_h": -0.4778007923409,
+      "min_margin": -0.7321007469445965,
+      "monitor_complete": false,
+      "monitored_s": 0.0,
+      "negative_margin_s": 6.747920703214081,
+      "nominal_mean_error_m": 0.8326641734977062,
+      "obstacle_coverage_s": 80.04199999999992,
+      "obstacle_frames": 2402,
+      "ok": false,
+      "p95_ms": 17.476294,
+      "p99_ms": 19.9326,
+      "post_arrival_min_margin": null,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": null,
+      "predicted_mean_error_m": 0.41154083784118617,
+      "reason_seconds": {
+        "corrected": 33.17200000000048,
+        "hold": 41.95299999999952,
+        "infeasible": 0.056000000000494765,
+        "nominal": 4.638999999999669
+      },
+      "scenario": "replay",
+      "settled_seconds": 0,
+      "speed_scales": {
+        "0.4": 36,
+        "0.469": 5,
+        "0.68": 8,
+        "0.69": 1,
+        "1.0": 4
+      },
+      "start": 2656.947,
+      "status_count": 7953,
+      "status_gap_seconds": 0.22199999999975262,
+      "stopped_min_margin": -0.7321007469445965,
+      "stopped_negative_margin_s": 6.747920703214081,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": -0.7321007469445965,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.569690748448801
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -2.1161073880405183
+        ],
+        "physical_gap": -0.6971007469445964,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -38.9971007469446,
+          -2.116107388040629
+        ],
+        "snapshot_s": 50.44200000000001,
+        "stopped": true,
+        "time_s": 50.459402629845954
+      },
+      "time_plans": 54,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 38.99599999999964,
+      "worst_event": {
+        "hold": true,
+        "margin": -0.7321007469445965,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.569690748448801
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -2.1161073880405183
+        ],
+        "physical_gap": -0.6971007469445964,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -38.9971007469446,
+          -2.116107388040629
+        ],
+        "snapshot_s": 50.44200000000001,
+        "stopped": true,
+        "time_s": 50.459402629845954
+      },
+      "yaw_weight": 100.0
+    }
+  ],
+  "after": [
+    {
+      "active_seconds": 18.31800000000112,
+      "arrival_monitor_s": 10.0,
+      "arrival_s": 15.855000000000018,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 19.13499999999931,
+      "bspline_count": 9,
+      "clearance_plans": 1,
+      "closest": 1.4911197904574962,
+      "correction_cost_integral": 4.493664148850055,
+      "elapsed": 25.855000000000018,
+      "enable_tcbs": false,
+      "end": 2682.8,
+      "endpoint_pairs": 9,
+      "final_speed": 0.0,
+      "final_xy": [
+        -39.01050745212122,
+        1.5254920434927471e-06
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -39.0,
+        0.0
+      ],
+      "goal_error": 0.010507452231954326,
+      "hold_count": 4,
+      "hold_min_margin": 0.7561197904574962,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 14.652000000000498,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 0.7561197904574962,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999960902807757
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.00011201801418588009
+        ],
+        "physical_gap": 0.7911197904574963,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.491119790457496,
+          0.00011201801431984973
+        ],
+        "snapshot_s": 11.543999999999869,
+        "stopped": true,
+        "time_s": 11.552501020702493
+      },
+      "max_abs_y": 0.0010079465002549109,
+      "max_visible": 1,
+      "min_applied_margin": -2.220446049250313e-16,
+      "min_budget_margin": -0.3395071329350086,
+      "min_dpcbf_margin": 0.9180975386971223,
+      "min_h": 0.038308537361067874,
+      "min_margin": 0.7561197904574962,
+      "monitor_complete": true,
+      "monitored_s": 10.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.1463972607997479,
+      "obstacle_coverage_s": 25.855000000000018,
+      "obstacle_frames": 776,
+      "ok": true,
+      "p95_ms": 12.648550000000002,
+      "p99_ms": 12.648550000000002,
+      "post_arrival_min_margin": 2.237094176940558,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": {
+        "hold": true,
+        "margin": 2.237094176940558,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.13979989301551965
+        ],
+        "obstacle_xy": [
+          -39.0,
+          2.972077128509889
+        ],
+        "physical_gap": 2.2720941769405583,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -39.01050745212122,
+          1.5254920434927471e-06
+        ],
+        "snapshot_s": 15.844000000000051,
+        "stopped": true,
+        "time_s": 15.855000000000018
+      },
+      "predicted_mean_error_m": 0.2771270537068759,
+      "reason_seconds": {
+        "corrected": 3.67200000000048,
+        "hold": 14.64600000000064,
+        "nominal": 7.0569999999988795
+      },
+      "scenario": "waiting",
+      "settled_seconds": 11.00400000000036,
+      "speed_scales": {
+        "0.4": 1,
+        "0.469": 1,
+        "0.68": 5,
+        "1.0": 2
+      },
+      "start": 2656.945,
+      "status_count": 2538,
+      "status_gap_seconds": 0.4800000000000182,
+      "stopped_min_margin": 0.7561197904574962,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": 0.7561197904574962,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999960902807757
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.00011201801418588009
+        ],
+        "physical_gap": 0.7911197904574963,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.491119790457496,
+          0.00011201801431984973
+        ],
+        "snapshot_s": 11.543999999999869,
+        "stopped": true,
+        "time_s": 11.552501020702493
+      },
+      "time_plans": 9,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 4.074999999999363,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": true,
+        "margin": 0.7561197904574962,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999960902807757
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.00011201801418588009
+        ],
+        "physical_gap": 0.7911197904574963,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.491119790457496,
+          0.00011201801431984973
+        ],
+        "snapshot_s": 11.543999999999869,
+        "stopped": true,
+        "time_s": 11.552501020702493
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 16.397999999999683,
+      "arrival_monitor_s": 15.0,
+      "arrival_s": 7.048999999999978,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 16.646999999999935,
+      "bspline_count": 8,
+      "clearance_plans": 1,
+      "closest": 1.1092873290269125,
+      "correction_cost_integral": 4.40416772135243,
+      "elapsed": 22.048999999999978,
+      "enable_tcbs": false,
+      "end": 2679.197,
+      "endpoint_pairs": 8,
+      "final_speed": 0.0,
+      "final_xy": [
+        -40.10928732902691,
+        4.046091751026231e-05
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -39.0,
+        0.0
+      ],
+      "goal_error": 1.1092873297648123,
+      "hold_count": 2,
+      "hold_min_margin": 0.37428732902691253,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 13.378000000000156,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 0.37428732902691253,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          4.046091770028466e-05
+        ],
+        "physical_gap": 0.40928732902691256,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.10928732902691,
+          4.046091751026231e-05
+        ],
+        "snapshot_s": 17.27099999999973,
+        "stopped": true,
+        "time_s": 17.28242949630703
+      },
+      "max_abs_y": 0.0009584477023178644,
+      "max_visible": 1,
+      "min_applied_margin": -2.220446049250313e-16,
+      "min_budget_margin": -0.3464993899426997,
+      "min_dpcbf_margin": 0.9180984631858122,
+      "min_h": 0.01704940280672418,
+      "min_margin": 0.37428732902691253,
+      "monitor_complete": true,
+      "monitored_s": 15.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.17099307154717497,
+      "obstacle_coverage_s": 22.048999999999978,
+      "obstacle_frames": 662,
+      "ok": true,
+      "p95_ms": 12.284044000000002,
+      "p99_ms": 12.284044000000002,
+      "post_arrival_min_margin": 0.37428732902691253,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": {
+        "hold": true,
+        "margin": 0.37428732902691253,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          4.046091770028466e-05
+        ],
+        "physical_gap": 0.40928732902691256,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.10928732902691,
+          4.046091751026231e-05
+        ],
+        "snapshot_s": 17.27099999999973,
+        "stopped": true,
+        "time_s": 17.28242949630703
+      },
+      "predicted_mean_error_m": 0.2724451369891198,
+      "reason_seconds": {
+        "corrected": 3.0189999999993233,
+        "hold": 13.37900000000036,
+        "nominal": 5.153000000000247
+      },
+      "scenario": "parked",
+      "settled_seconds": 0,
+      "speed_scales": {
+        "0.4": 1,
+        "0.469": 2,
+        "0.68": 4,
+        "1.0": 1
+      },
+      "start": 2657.148,
+      "status_count": 2156,
+      "status_gap_seconds": 0.4980000000000473,
+      "stopped_min_margin": 0.37428732902691253,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": 0.37428732902691253,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          4.046091770028466e-05
+        ],
+        "physical_gap": 0.40928732902691256,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.10928732902691,
+          4.046091751026231e-05
+        ],
+        "snapshot_s": 17.27099999999973,
+        "stopped": true,
+        "time_s": 17.28242949630703
+      },
+      "time_plans": 8,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 9.63799999999992,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": true,
+        "margin": 0.37428732902691253,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999927939600877
+        ],
+        "obstacle_xy": [
+          -39.0,
+          4.046091770028466e-05
+        ],
+        "physical_gap": 0.40928732902691256,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.10928732902691,
+          4.046091751026231e-05
+        ],
+        "snapshot_s": 17.27099999999973,
+        "stopped": true,
+        "time_s": 17.28242949630703
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 12.399999999999636,
+      "arrival_monitor_s": 10.0,
+      "arrival_s": 6.579999999999927,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 11.603999999999814,
+      "bspline_count": 8,
+      "clearance_plans": 1,
+      "closest": 1.3014244100566046,
+      "correction_cost_integral": 5.334906682818807,
+      "elapsed": 16.579999999999927,
+      "enable_tcbs": false,
+      "end": 2674.421,
+      "endpoint_pairs": 8,
+      "final_speed": 0.0,
+      "final_xy": [
+        -40.301424410056605,
+        0.0003309336392595823
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -39.0,
+        0.0
+      ],
+      "goal_error": 1.3014244521324527,
+      "hold_count": 2,
+      "hold_min_margin": 0.5664244100566046,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 8.471000000000004,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 0.5664244100566046,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999850778883311
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.0003309336391620066
+        ],
+        "physical_gap": 0.6014244100566046,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.301424410056605,
+          0.0003309336392595823
+        ],
+        "snapshot_s": 10.81100000000015,
+        "stopped": true,
+        "time_s": 10.827720082003452
+      },
+      "max_abs_y": 0.0014342760234805165,
+      "max_visible": 1,
+      "min_applied_margin": -2.220446049250313e-16,
+      "min_budget_margin": -0.34446282419864405,
+      "min_dpcbf_margin": 0.49454525022814294,
+      "min_h": -0.02919349699739332,
+      "min_margin": 0.5664244100566046,
+      "monitor_complete": true,
+      "monitored_s": 10.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.18013876622838865,
+      "obstacle_coverage_s": 16.579999999999927,
+      "obstacle_frames": 498,
+      "ok": true,
+      "p95_ms": 12.413284,
+      "p99_ms": 12.413284,
+      "post_arrival_min_margin": 0.5664244100566046,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": {
+        "hold": true,
+        "margin": 0.5664244100566046,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999850778883311
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.0003309336391620066
+        ],
+        "physical_gap": 0.6014244100566046,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.301424410056605,
+          0.0003309336392595823
+        ],
+        "snapshot_s": 10.81100000000015,
+        "stopped": true,
+        "time_s": 10.827720082003452
+      },
+      "predicted_mean_error_m": 0.2683615331521053,
+      "reason_seconds": {
+        "corrected": 3.9270000000001346,
+        "hold": 8.472999999999502,
+        "nominal": 4.137000000000171
+      },
+      "scenario": "waiting",
+      "settled_seconds": 0,
+      "speed_scales": {
+        "0.4": 1,
+        "0.469": 1,
+        "0.68": 3,
+        "0.69": 1,
+        "1.0": 2
+      },
+      "start": 2657.841,
+      "status_count": 1655,
+      "status_gap_seconds": 0.04300000000012005,
+      "stopped_min_margin": 0.5664244100566046,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": 0.5664244100566046,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999850778883311
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.0003309336391620066
+        ],
+        "physical_gap": 0.6014244100566046,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.301424410056605,
+          0.0003309336392595823
+        ],
+        "snapshot_s": 10.81100000000015,
+        "stopped": true,
+        "time_s": 10.827720082003452
+      },
+      "time_plans": 8,
+      "traffic_forecast": false,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 7.349999999999909,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": true,
+        "margin": 0.5664244100566046,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.9999850778883311
+        ],
+        "obstacle_xy": [
+          -39.0,
+          0.0003309336391620066
+        ],
+        "physical_gap": 0.6014244100566046,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -40.301424410056605,
+          0.0003309336392595823
+        ],
+        "snapshot_s": 10.81100000000015,
+        "stopped": true,
+        "time_s": 10.827720082003452
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 70.44500000000198,
+      "arrival_monitor_s": 12.0,
+      "arrival_s": null,
+      "arrived": false,
+      "bicycle": true,
+      "braking_seconds": 44.168000000000575,
+      "bspline_count": 62,
+      "clearance_plans": 2,
+      "closest": 0.8324641387738411,
+      "correction_cost_integral": 66.23523744331425,
+      "elapsed": 80.03899999999976,
+      "enable_tcbs": false,
+      "end": 2737.705,
+      "endpoint_pairs": 59,
+      "final_speed": 0.5824291576663757,
+      "final_xy": [
+        -41.878380339079776,
+        -0.04458651355534626
+      ],
+      "final_yaw_rate": 0.4314681372328593,
+      "goal": [
+        -38.962,
+        -0.857
+      ],
+      "goal_error": 3.0274229891325404,
+      "hold_count": 16,
+      "hold_min_margin": 0.34264132526080693,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 28.275000000000546,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 0.34264132526080693,
+        "obstacle_radius": 0.3,
+        "obstacle_slot": 1,
+        "obstacle_velocity": [
+          -0.22202214208689966,
+          1.0149583638258268
+        ],
+        "obstacle_xy": [
+          -34.257051851347796,
+          -1.5677629652672267
+        ],
+        "physical_gap": 0.3751413252608069,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -33.344113621377666,
+          -1.1014384805824902
+        ],
+        "snapshot_s": 18.85299999999961,
+        "stopped": true,
+        "time_s": 18.885999999999967
+      },
+      "max_abs_y": 3.1137281417185956,
+      "max_visible": 12,
+      "min_applied_margin": -9.992007221626409e-16,
+      "min_budget_margin": -1.2231971619005708,
+      "min_dpcbf_margin": -0.772735152680895,
+      "min_h": -0.44447209586439496,
+      "min_margin": 0.18146413877384104,
+      "monitor_complete": false,
+      "monitored_s": 0.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.9325892690245017,
+      "obstacle_coverage_s": 80.03899999999976,
+      "obstacle_frames": 2401,
+      "ok": false,
+      "p95_ms": 16.735247,
+      "p99_ms": 21.080492000000003,
+      "post_arrival_min_margin": null,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": null,
+      "predicted_mean_error_m": 0.46788803025403536,
+      "reason_seconds": {
+        "corrected": 41.88200000000097,
+        "hold": 28.30100000000084,
+        "infeasible": 0.262000000000171,
+        "nominal": 9.539999999998145
+      },
+      "scenario": "replay",
+      "settled_seconds": 0,
+      "speed_scales": {
+        "0.4": 47,
+        "0.469": 2,
+        "0.68": 7,
+        "0.69": 1,
+        "1.0": 5
+      },
+      "start": 2657.666,
+      "status_count": 7879,
+      "status_gap_seconds": 0.053999999999632564,
+      "stopped_min_margin": 0.33231635223353906,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": false,
+        "margin": 0.33231635223353906,
+        "obstacle_radius": 0.3,
+        "obstacle_slot": 1,
+        "obstacle_velocity": [
+          -0.22510448784428727,
+          1.0290490872881701
+        ],
+        "obstacle_xy": [
+          -34.267255798982845,
+          -1.5211163475070064
+        ],
+        "physical_gap": 0.36481635223353903,
+        "post_arrival": false,
+        "robot_speed": 0.050000000000227376,
+        "robot_xy": [
+          -33.343276321297765,
+          -1.1014567788356935
+        ],
+        "snapshot_s": 18.919999999999618,
+        "stopped": true,
+        "time_s": 18.93133333333344
+      },
+      "time_plans": 62,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 23.320999999999458,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": false,
+        "margin": 0.18146413877384104,
+        "obstacle_radius": 0.27,
+        "obstacle_slot": 3,
+        "obstacle_velocity": [
+          -0.0,
+          1.039721989018554
+        ],
+        "obstacle_xy": [
+          -41.4,
+          1.055154544730043
+        ],
+        "physical_gap": 0.21246413877384107,
+        "post_arrival": false,
+        "robot_speed": 0.7708350292706314,
+        "robot_xy": [
+          -42.12340888581346,
+          0.6432369239967252
+        ],
+        "snapshot_s": 63.85299999999961,
+        "stopped": false,
+        "time_s": 63.86299999999983
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 70.76899999999887,
+      "arrival_monitor_s": 12.0,
+      "arrival_s": 67.06800000000021,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 51.68499999999949,
+      "bspline_count": 45,
+      "clearance_plans": 4,
+      "closest": 0.9895264482766137,
+      "correction_cost_integral": 57.07037487816736,
+      "elapsed": 79.06800000000021,
+      "enable_tcbs": false,
+      "end": 2736.643,
+      "endpoint_pairs": 45,
+      "final_speed": 0.0,
+      "final_xy": [
+        -37.689566391786705,
+        -1.4775156757351278
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -38.962,
+        -0.857
+      ],
+      "goal_error": 1.4156719221428864,
+      "hold_count": 12,
+      "hold_min_margin": 0.3170073210564991,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 36.439000000000306,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 0.3170073210564991,
+        "obstacle_radius": 0.3,
+        "obstacle_slot": 1,
+        "obstacle_velocity": [
+          -0.22621997422038148,
+          1.0341484535788865
+        ],
+        "obstacle_xy": [
+          -34.27102486991895,
+          -1.503886308941937
+        ],
+        "physical_gap": 0.34950732105649907,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -33.35704920219094,
+          -1.0993330199345759
+        ],
+        "snapshot_s": 18.950000000000273,
+        "stopped": true,
+        "time_s": 18.952999999999975
+      },
+      "max_abs_y": 1.8693854501592053,
+      "max_visible": 12,
+      "min_applied_margin": -1.1102230246251565e-15,
+      "min_budget_margin": -0.7433264698785466,
+      "min_dpcbf_margin": -0.015682973864365117,
+      "min_h": -0.5222112333107081,
+      "min_margin": 0.30702644827661385,
+      "monitor_complete": true,
+      "monitored_s": 12.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.5228136795019132,
+      "obstacle_coverage_s": 79.06800000000021,
+      "obstacle_frames": 2372,
+      "ok": true,
+      "p95_ms": 17.259913,
+      "p99_ms": 19.937555000000003,
+      "post_arrival_min_margin": 0.5754336082132946,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": {
+        "hold": true,
+        "margin": 0.5754336082132946,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.6962970537499359
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -1.4775156757350414
+        ],
+        "physical_gap": 0.6104336082132946,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -37.689566391786705,
+          -1.4775156757351278
+        ],
+        "snapshot_s": 76.85100000000011,
+        "stopped": true,
+        "time_s": 76.85147081898913
+      },
+      "predicted_mean_error_m": 0.27938970168906685,
+      "reason_seconds": {
+        "corrected": 34.223999999998796,
+        "hold": 36.51700000000028,
+        "infeasible": 0.027999999999792635,
+        "nominal": 8.243000000001302
+      },
+      "scenario": "replay",
+      "settled_seconds": 0,
+      "speed_scales": {
+        "0.4": 35,
+        "0.469": 2,
+        "0.68": 2,
+        "1.0": 6
+      },
+      "start": 2657.575,
+      "status_count": 7881,
+      "status_gap_seconds": 0.05600000000004002,
+      "stopped_min_margin": 0.3100678533477742,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": false,
+        "margin": 0.3100678533477742,
+        "obstacle_radius": 0.3,
+        "obstacle_slot": 1,
+        "obstacle_velocity": [
+          -0.22766334739250424,
+          1.040746730937162
+        ],
+        "obstacle_xy": [
+          -34.280188446513705,
+          -1.4619956730801966
+        ],
+        "physical_gap": 0.3425678533477742,
+        "post_arrival": false,
+        "robot_speed": 0.0499999999999627,
+        "robot_xy": [
+          -33.35621561492553,
+          -1.0994144408213544
+        ],
+        "snapshot_s": 18.983000000000175,
+        "stopped": true,
+        "time_s": 18.993335745860804
+      },
+      "time_plans": 45,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 31.913000000000466,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": false,
+        "margin": 0.30702644827661385,
+        "obstacle_radius": 0.3,
+        "obstacle_slot": 1,
+        "obstacle_velocity": [
+          -0.22911565735029793,
+          1.0473858621727903
+        ],
+        "obstacle_xy": [
+          -34.291113600902435,
+          -1.4120521101603258
+        ],
+        "physical_gap": 0.3395264482766138,
+        "post_arrival": false,
+        "robot_speed": 0.12156690093131865,
+        "robot_xy": [
+          -33.35214177125248,
+          -1.0998110254793636
+        ],
+        "snapshot_s": 19.01700000000028,
+        "stopped": false,
+        "time_s": 19.041061565586006
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 71.76699999999892,
+      "arrival_monitor_s": 12.0,
+      "arrival_s": 66.9989999999998,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 45.5630000000001,
+      "bspline_count": 53,
+      "clearance_plans": 5,
+      "closest": 0.9877826036088254,
+      "correction_cost_integral": 72.72128875686035,
+      "elapsed": 79.0,
+      "enable_tcbs": false,
+      "end": 2736.03,
+      "endpoint_pairs": 53,
+      "final_speed": 0.0,
+      "final_xy": [
+        -37.9668408288591,
+        -1.0149862271951753
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -38.962,
+        -0.857
+      ],
+      "goal_error": 1.0076216670403724,
+      "hold_count": 14,
+      "hold_min_margin": 0.29815917114090185,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 27.45699999999988,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 0.29815917114090185,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.7548664756319623
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -1.0149862271952554
+        ],
+        "physical_gap": 0.3331591711409019,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -37.9668408288591,
+          -1.0149862271951753
+        ],
+        "snapshot_s": 76.65599999999995,
+        "stopped": true,
+        "time_s": 76.68458612969334
+      },
+      "max_abs_y": 4.265400162575521,
+      "max_visible": 12,
+      "min_applied_margin": -6.661338147750939e-16,
+      "min_budget_margin": -0.7198038321973319,
+      "min_dpcbf_margin": -0.6265335369481305,
+      "min_h": -0.40294721812570855,
+      "min_margin": 0.2842826036088255,
+      "monitor_complete": true,
+      "monitored_s": 12.001000000000204,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.6739713154854978,
+      "obstacle_coverage_s": 79.0,
+      "obstacle_frames": 2370,
+      "ok": true,
+      "p95_ms": 17.955714,
+      "p99_ms": 21.139191,
+      "post_arrival_min_margin": 0.29815917114090185,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": {
+        "hold": true,
+        "margin": 0.29815917114090185,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.7548664756319623
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -1.0149862271952554
+        ],
+        "physical_gap": 0.3331591711409019,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -37.9668408288591,
+          -1.0149862271951753
+        ],
+        "snapshot_s": 76.65599999999995,
+        "stopped": true,
+        "time_s": 76.68458612969334
+      },
+      "predicted_mean_error_m": 0.35212634950754307,
+      "reason_seconds": {
+        "corrected": 44.133999999997286,
+        "hold": 27.53400000000147,
+        "infeasible": 0.09900000000016007,
+        "nominal": 6.708000000001448
+      },
+      "scenario": "replay",
+      "settled_seconds": 0,
+      "speed_scales": {
+        "0.4": 40,
+        "0.469": 3,
+        "0.68": 4,
+        "1.0": 6
+      },
+      "start": 2657.03,
+      "status_count": 7835,
+      "status_gap_seconds": 0.5249999999996362,
+      "stopped_min_margin": 0.29815917114090185,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": 0.29815917114090185,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.7548664756319623
+        ],
+        "obstacle_xy": [
+          -39.0,
+          -1.0149862271952554
+        ],
+        "physical_gap": 0.3331591711409019,
+        "post_arrival": true,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -37.9668408288591,
+          -1.0149862271951753
+        ],
+        "snapshot_s": 76.65599999999995,
+        "stopped": true,
+        "time_s": 76.68458612969334
+      },
+      "time_plans": 53,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 21.431000000000495,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": false,
+        "margin": 0.2842826036088255,
+        "obstacle_radius": 0.32,
+        "obstacle_slot": 4,
+        "obstacle_velocity": [
+          -0.22515167410128403,
+          1.0206875892591543
+        ],
+        "obstacle_xy": [
+          -36.78163456639917,
+          -0.30992329899044396
+        ],
+        "physical_gap": 0.3177826036088255,
+        "post_arrival": false,
+        "robot_speed": 0.22316763052623662,
+        "robot_xy": [
+          -35.79397830034611,
+          -0.2941254472892932
+        ],
+        "snapshot_s": 29.82199999999966,
+        "stopped": false,
+        "time_s": 29.83566137894377
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 24.705000000000382,
+      "arrival_monitor_s": 0.0,
+      "arrival_s": 28.19399999999996,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 14.12499999999909,
+      "bspline_count": 29,
+      "clearance_plans": 0,
+      "closest": 1.2298585399125492,
+      "correction_cost_integral": 36.976640283305905,
+      "elapsed": 28.19399999999996,
+      "enable_tcbs": false,
+      "end": 2685.74,
+      "endpoint_pairs": 29,
+      "final_speed": 0.0,
+      "final_xy": [
+        -26.02196309346139,
+        -2.6473451016802653e-05
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -26.0,
+        0.0
+      ],
+      "goal_error": 0.021963109416414744,
+      "hold_count": 4,
+      "hold_min_margin": 1.2397286264146685,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 6.006999999999607,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 1.2397286264146685,
+        "obstacle_radius": 0.29,
+        "obstacle_slot": 5,
+        "obstacle_velocity": [
+          -0.1431645196785476,
+          0.8589871180712856
+        ],
+        "obstacle_xy": [
+          -31.078614551543655,
+          -0.7283126907380629
+        ],
+        "physical_gap": 1.2717286264146686,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -32.83775003909979,
+          0.0201181193399014
+        ],
+        "snapshot_s": 17.70600000000013,
+        "stopped": true,
+        "time_s": 17.740000000000236
+      },
+      "max_abs_y": 0.06079001199785779,
+      "max_visible": 12,
+      "min_applied_margin": -4.440892098500626e-16,
+      "min_budget_margin": -0.8529280903954113,
+      "min_dpcbf_margin": 0.10086302819445062,
+      "min_h": -0.23590199289256097,
+      "min_margin": 0.5578585399125493,
+      "monitor_complete": true,
+      "monitored_s": 0.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.6645832615639647,
+      "obstacle_coverage_s": 28.19399999999996,
+      "obstacle_frames": 846,
+      "ok": true,
+      "p95_ms": 17.260294000000002,
+      "p99_ms": 17.693287,
+      "post_arrival_min_margin": null,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": null,
+      "predicted_mean_error_m": 0.2415796479477143,
+      "reason_seconds": {
+        "corrected": 18.67600000000084,
+        "hold": 6.028999999999542,
+        "nominal": 3.415999999999258
+      },
+      "scenario": "demo",
+      "settled_seconds": 1.0039999999999054,
+      "speed_scales": {
+        "0.4": 15,
+        "0.469": 4,
+        "0.68": 7,
+        "1.0": 3
+      },
+      "start": 2657.546,
+      "status_count": 2813,
+      "status_gap_seconds": 0.07300000000032014,
+      "stopped_min_margin": 1.1154552052125553,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": false,
+        "margin": 1.1154552052125553,
+        "obstacle_radius": 0.29,
+        "obstacle_slot": 5,
+        "obstacle_velocity": [
+          -0.14591309121707247,
+          0.8754785473024348
+        ],
+        "obstacle_xy": [
+          -31.118312931985546,
+          -0.4901224080867124
+        ],
+        "physical_gap": 1.1474552052125553,
+        "post_arrival": false,
+        "robot_speed": 0.05000000000003121,
+        "robot_xy": [
+          -32.831365492601925,
+          0.020217709097039762
+        ],
+        "snapshot_s": 18.006000000000313,
+        "stopped": true,
+        "time_s": 18.014058440500776
+      },
+      "time_plans": 29,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 4.5890000000003965,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": false,
+        "margin": 0.5578585399125493,
+        "obstacle_radius": 0.29,
+        "obstacle_slot": 5,
+        "obstacle_velocity": [
+          -0.13866151992794548,
+          0.8319691195676728
+        ],
+        "obstacle_xy": [
+          -31.375973584334833,
+          1.0558415060090038
+        ],
+        "physical_gap": 0.5898585399125493,
+        "post_arrival": false,
+        "robot_speed": 1.121142262805928,
+        "robot_xy": [
+          -32.05377995978614,
+          0.0296200164691539
+        ],
+        "snapshot_s": 19.77300000000014,
+        "stopped": false,
+        "time_s": 19.784000000000106
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 16.81599999999935,
+      "arrival_monitor_s": 0.0,
+      "arrival_s": 22.125,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 10.947000000001026,
+      "bspline_count": 23,
+      "clearance_plans": 0,
+      "closest": 1.9898734760335763,
+      "correction_cost_integral": 25.8648729137373,
+      "elapsed": 22.125,
+      "enable_tcbs": false,
+      "end": 2679.875,
+      "endpoint_pairs": 23,
+      "final_speed": 0.0,
+      "final_xy": [
+        -26.00975451808391,
+        5.715965423236442e-06
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -26.0,
+        0.0
+      ],
+      "goal_error": 0.009754519758633498,
+      "hold_count": 4,
+      "hold_min_margin": 1.8007607147909361,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 2.5659999999998035,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 1.8007607147909361,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.5022521003937673
+        ],
+        "obstacle_xy": [
+          -40.4,
+          2.259013328519421
+        ],
+        "physical_gap": 1.835760714790936,
+        "post_arrival": false,
+        "robot_speed": 0.43412547269552837,
+        "robot_xy": [
+          -41.55385984811911,
+          0.000985460317706688
+        ],
+        "snapshot_s": 6.335999999999785,
+        "stopped": false,
+        "time_s": 6.356000000000222
+      },
+      "max_abs_y": 0.00129815269746995,
+      "max_visible": 4,
+      "min_applied_margin": -3.3306690738754696e-16,
+      "min_budget_margin": -0.969414938441167,
+      "min_dpcbf_margin": 0.6558015199741676,
+      "min_h": -0.20537894903988818,
+      "min_margin": 1.3073734760335765,
+      "monitor_complete": true,
+      "monitored_s": 0.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.4798018055585377,
+      "obstacle_coverage_s": 22.125,
+      "obstacle_frames": 664,
+      "ok": true,
+      "p95_ms": 15.082441000000001,
+      "p99_ms": 15.200279,
+      "post_arrival_min_margin": null,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": null,
+      "predicted_mean_error_m": 0.25802036846377435,
+      "reason_seconds": {
+        "corrected": 14.221999999999753,
+        "hold": 2.593999999999596,
+        "nominal": 5.249000000000706
+      },
+      "scenario": "paired",
+      "settled_seconds": 1.0,
+      "speed_scales": {
+        "0.4": 14,
+        "0.469": 2,
+        "0.68": 3,
+        "1.0": 4
+      },
+      "start": 2657.75,
+      "status_count": 2206,
+      "status_gap_seconds": 0.05999999999994543,
+      "stopped_min_margin": 1.8727811397034788,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": true,
+        "margin": 1.8727811397034788,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          0.37222804168746676
+        ],
+        "obstacle_xy": [
+          -40.4,
+          2.3691728903666105
+        ],
+        "physical_gap": 1.9077811397034787,
+        "post_arrival": false,
+        "robot_speed": 0.049999999999685796,
+        "robot_xy": [
+          -41.491871471725,
+          0.0009796630673142175
+        ],
+        "snapshot_s": 6.601999999999862,
+        "stopped": true,
+        "time_s": 6.61208364846425
+      },
+      "time_plans": 23,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 1.014999999999418,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": false,
+        "margin": 1.3073734760335765,
+        "obstacle_radius": 0.3,
+        "obstacle_slot": 3,
+        "obstacle_velocity": [
+          -0.0,
+          1.0381942930944554
+        ],
+        "obstacle_xy": [
+          -29.8,
+          1.7470530603488803
+        ],
+        "physical_gap": 1.3398734760335764,
+        "post_arrival": false,
+        "robot_speed": 1.9,
+        "robot_xy": [
+          -30.75439938794674,
+          0.000995140659834743
+        ],
+        "snapshot_s": 17.96900000000005,
+        "stopped": false,
+        "time_s": 17.98325273581122
+      },
+      "yaw_weight": 100.0
+    },
+    {
+      "active_seconds": 16.912999999998647,
+      "arrival_monitor_s": 0.0,
+      "arrival_s": 21.97499999999991,
+      "arrived": true,
+      "bicycle": true,
+      "braking_seconds": 11.896000000000186,
+      "bspline_count": 25,
+      "clearance_plans": 0,
+      "closest": 1.523844289576197,
+      "correction_cost_integral": 31.773213193758608,
+      "elapsed": 21.97499999999991,
+      "enable_tcbs": false,
+      "end": 2679.534,
+      "endpoint_pairs": 25,
+      "final_speed": 0.0,
+      "final_xy": [
+        -26.02196123501487,
+        6.366218700370844e-06
+      ],
+      "final_yaw_rate": 0.0,
+      "goal": [
+        -26.0,
+        0.0
+      ],
+      "goal_error": 0.021961235937604413,
+      "hold_count": 3,
+      "hold_min_margin": 1.75976534381403,
+      "hold_negative_margin_s": 0.0,
+      "hold_seconds": 1.625,
+      "hold_worst_event": {
+        "hold": true,
+        "margin": 1.75976534381403,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.12316188561901706
+        ],
+        "obstacle_xy": [
+          -27.6,
+          -0.03647709467546931
+        ],
+        "physical_gap": 1.7947653438140299,
+        "post_arrival": false,
+        "robot_speed": 0.0,
+        "robot_xy": [
+          -30.094695329834288,
+          -0.055167519992627465
+        ],
+        "snapshot_s": 15.393000000000029,
+        "stopped": true,
+        "time_s": 15.394999999999982
+      },
+      "max_abs_y": 0.07600223034303834,
+      "max_visible": 2,
+      "min_applied_margin": -5.551115123125783e-16,
+      "min_budget_margin": -0.9604835002829786,
+      "min_dpcbf_margin": 0.768481801200666,
+      "min_h": -0.12644364051329116,
+      "min_margin": 0.788844289576197,
+      "monitor_complete": true,
+      "monitored_s": 0.0,
+      "negative_margin_s": 0.0,
+      "nominal_mean_error_m": 0.6803821806878275,
+      "obstacle_coverage_s": 21.97499999999991,
+      "obstacle_frames": 659,
+      "ok": true,
+      "p95_ms": 14.857799000000002,
+      "p99_ms": 15.768085000000001,
+      "post_arrival_min_margin": null,
+      "post_arrival_negative_margin_s": 0.0,
+      "post_arrival_worst_event": null,
+      "predicted_mean_error_m": 0.22953226719364067,
+      "reason_seconds": {
+        "corrected": 15.271999999998116,
+        "hold": 1.6410000000005311,
+        "nominal": 4.989000000001397
+      },
+      "scenario": "blocked",
+      "settled_seconds": 1.0,
+      "speed_scales": {
+        "0.4": 9,
+        "0.469": 5,
+        "0.68": 6,
+        "0.69": 1,
+        "1.0": 4
+      },
+      "start": 2657.559,
+      "status_count": 2191,
+      "status_gap_seconds": 0.0729999999998654,
+      "stopped_min_margin": 1.7579445128900297,
+      "stopped_negative_margin_s": 0.0,
+      "stopped_worst_event": {
+        "hold": false,
+        "margin": 1.7579445128900297,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.13702893927990278
+        ],
+        "obstacle_xy": [
+          -27.6,
+          -0.046207992583842956
+        ],
+        "physical_gap": 1.7929445128900297,
+        "post_arrival": false,
+        "robot_speed": 0.05000000000017994,
+        "robot_xy": [
+          -30.092928500849922,
+          -0.05514297991901374
+        ],
+        "snapshot_s": 15.459999999999582,
+        "stopped": true,
+        "time_s": 15.469198674592462
+      },
+      "time_plans": 25,
+      "traffic_forecast": true,
+      "traffic_level": 4,
+      "traffic_scale": 1.0,
+      "waiting_s": 0.4750000000003638,
+      "watch_parked": true,
+      "worst_event": {
+        "hold": false,
+        "margin": 0.788844289576197,
+        "obstacle_radius": 0.35,
+        "obstacle_slot": 0,
+        "obstacle_velocity": [
+          0.0,
+          -0.6236173645178701
+        ],
+        "obstacle_xy": [
+          -27.6,
+          -1.4528251568432649
+        ],
+        "physical_gap": 0.823844289576197,
+        "post_arrival": false,
+        "robot_speed": 1.698047732320526,
+        "robot_xy": [
+          -28.140785980020702,
+          -0.028166621373436628
+        ],
+        "snapshot_s": 18.759999999999764,
+        "stopped": false,
+        "time_s": 18.787013484137788
+      },
+      "yaw_weight": 100.0
+    }
+  ]
+}

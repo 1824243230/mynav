@@ -1,0 +1,4 @@
+# Single crossing 3.77 s after motion starts. Stay at the far endpoint
+# beyond the entire 30 s trial and its 12 s post-arrival observation.
+tracks:
+  - {start: [3.8, -3.0], end: [3.8, 3.0], speed: 1.25, radius: 0.35, pause: 45.0}

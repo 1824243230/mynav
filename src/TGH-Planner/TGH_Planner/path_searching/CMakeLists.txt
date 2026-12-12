@@ -60,6 +60,7 @@ target_link_libraries( path_searching
 
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(path_reliability_evaluator_test
+    test/KinodynamicDeadlineTest.cpp
     test/path_reliability/PathReliabilityEvaluatorTest.cpp
     test/path_reliability/PathReliabilityRankingTest.cpp
     test/path_reliability/TCBSScoreTest.cpp

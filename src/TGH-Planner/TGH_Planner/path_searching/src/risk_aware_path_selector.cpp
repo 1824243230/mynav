@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace fast_planner {
 namespace {
@@ -56,6 +57,12 @@ void RiskAwarePathSelector::init(ros::NodeHandle& nh,
            params_.lambda_risk);
   nh.param("path_reliability/lambda_prs", params_.lambda_prs,
            params_.lambda_prs);
+  nh.param("risk_aware_graph/nominal_speed", params_.nominal_speed,
+           params_.nominal_speed);
+  nh.param("risk_aware_path_selector/risk_penalty_seconds",
+           params_.risk_penalty_seconds, params_.risk_penalty_seconds);
+  nh.param("risk_aware_path_selector/reliability_penalty_seconds",
+           params_.reliability_penalty_seconds, params_.reliability_penalty_seconds);
 
   params_ = sanitizeParameters(params_, map_resolution_);
 
@@ -161,6 +168,123 @@ PathSelectionResult RiskAwarePathSelector::selectBestPath(
     }
   }
 
+  return result;
+}
+
+void RiskAwarePathSelector::setTemporalEvaluator(TemporalEvaluator evaluator,
+                                                 std::size_t max_candidates) {
+  temporal_evaluator_ = std::move(evaluator);
+  max_temporal_candidates_ = max_candidates;
+  beginCycle();
+}
+
+bool RiskAwarePathSelector::excludeTemporalCandidate(std::uint64_t path_id) {
+  auto it = temporal_costs_.find(path_id);
+  if (it == temporal_costs_.end() || !std::isfinite(it->second)) return false;
+  it->second = std::numeric_limits<double>::infinity();
+  return true;
+}
+
+PathSelectionResult RiskAwarePathSelector::selectGuidePath(
+    const std::vector<PathSelectionCandidate>& candidates,
+    double start_yaw, bool has_current) {
+  if (!temporalEnabled() && !params_.enable_tcbs) {
+    return selectBestPath(candidates, start_yaw);
+  }
+
+  struct RankedPath {
+    std::size_t index;
+    double cost;
+  };
+  std::vector<RankedPath> ranked;
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    const auto& path = candidates[i];
+    if (path.path.size() < 2 || !std::isfinite(path.length) || path.length <= kEpsilon ||
+        !std::isfinite(path.risk) || path.risk < 0.0 ||
+        !std::all_of(path.path.begin(), path.path.end(),
+                     [](const Eigen::Vector3d& pt) { return pt.allFinite(); })) continue;
+    double cost;
+    if (temporalEnabled()) {
+      if (path.topology_id == 0) continue;
+      // Subtract the shared start-to-goal travel time. The resulting detour
+      // and risk costs are in seconds and independent of other candidates.
+      const double direct = (path.path.back() - path.path.front()).head<2>().norm();
+      cost = std::max(0.0, path.length - direct) / params_.nominal_speed +
+             params_.risk_penalty_seconds * path.risk / params_.high_risk_threshold;
+      if (params_.reliability_enabled) {
+        const double prs = std::isfinite(path.prs_score)
+            ? std::max(0.0, std::min(1.0, path.prs_score)) : 0.0;
+        cost += params_.reliability_penalty_seconds * (1.0 - prs);
+      }
+    } else {
+      cost = evaluateTCBSScore(path.path, path.length, path.risk).bottleneck;
+    }
+    if (std::isfinite(cost)) ranked.push_back({i, cost});
+  }
+
+  auto cheaper = [&](const RankedPath& a, const RankedPath& b) {
+    // Preserve the original TCBS tie tolerance. Sorting the temporal
+    // shortlist needs a strict ordering, so use exact ties there.
+    const double tolerance = temporalEnabled() ? 0.0 : kEpsilon;
+    if (std::abs(a.cost - b.cost) > tolerance) return a.cost < b.cost;
+    const auto& lhs = candidates[a.index];
+    const auto& rhs = candidates[b.index];
+    if (std::abs(lhs.length - rhs.length) > tolerance) return lhs.length < rhs.length;
+    return lhs.topology_id < rhs.topology_id;
+  };
+  if (temporalEnabled()) {
+    std::sort(ranked.begin(), ranked.end(), cheaper);
+    // Reserve one evaluation for the best current route. Other slots
+    // follow static cost order even if more than one Keep is present.
+    auto keep = std::find_if(ranked.begin(), ranked.end(), [&](const RankedPath& p) {
+      return candidates[p.index].is_keep;
+    });
+    if (keep != ranked.end()) std::rotate(ranked.begin(), keep, keep + 1);
+  }
+
+  const RankedPath* keep = nullptr;
+  const RankedPath* challenger = nullptr;
+  for (auto& entry : ranked) {
+    const auto& path = candidates[entry.index];
+    if (temporalEnabled()) {
+      auto it = temporal_costs_.find(path.topology_id);
+      if (it == temporal_costs_.end()) {
+        if (temporal_costs_.size() >= max_temporal_candidates_) continue;
+        double extra = temporal_evaluator_(path.topology_id, path.path);
+        if (!std::isfinite(extra) || extra < 0.0)
+          extra = std::numeric_limits<double>::infinity();
+        it = temporal_costs_.emplace(path.topology_id, extra).first;
+      }
+      entry.cost += it->second;
+      if (!std::isfinite(entry.cost)) continue;
+    }
+    auto& best = (params_.enable_tcbs && path.is_keep) ? keep : challenger;
+    if (!best || cheaper(entry, *best)) best = &entry;
+  }
+
+  PathSelectionResult result;
+  if (!keep && !challenger) return result;
+  if (keep) result.keep_cost = keep->cost;
+  if (challenger) result.challenger_cost = challenger->cost;
+  const bool switch_path = !keep || (challenger &&
+      challenger->cost < (1.0 - params_.eta_switch) * keep->cost);
+  const auto& chosen = switch_path ? *challenger : *keep;
+  const auto& path = candidates[chosen.index];
+  result.success = true;
+  result.best_index = chosen.index;
+  result.best_path = path.path;
+  result.cost = chosen.cost;
+  if (temporalEnabled()) result.temporal_cost = temporal_costs_.at(path.topology_id);
+  if (params_.enable_tcbs) {
+    if (!keep) {
+      result.decision = has_current ? TCBSPendingDecision::FORCE_SWITCH
+                                    : TCBSPendingDecision::INITIAL;
+      result.switch_decision = has_current ? "FORCE_SWITCH" : "INITIAL";
+    } else {
+      result.decision = switch_path ? TCBSPendingDecision::SWITCH : TCBSPendingDecision::KEEP;
+      result.switch_decision = switch_path ? "SWITCH" : "KEEP";
+    }
+  }
   return result;
 }
 
@@ -383,6 +507,13 @@ RiskAwarePathSelector::Parameters RiskAwarePathSelector::sanitizeParameters(
       sanitized.high_risk_threshold <= kEpsilon) {
     sanitized.high_risk_threshold = Parameters().high_risk_threshold;
   }
+  if (!std::isfinite(sanitized.nominal_speed) || sanitized.nominal_speed <= kEpsilon)
+    sanitized.nominal_speed = Parameters().nominal_speed;
+  if (!std::isfinite(sanitized.risk_penalty_seconds) || sanitized.risk_penalty_seconds < 0.0)
+    sanitized.risk_penalty_seconds = Parameters().risk_penalty_seconds;
+  if (!std::isfinite(sanitized.reliability_penalty_seconds) ||
+      sanitized.reliability_penalty_seconds < 0.0)
+    sanitized.reliability_penalty_seconds = Parameters().reliability_penalty_seconds;
   const double valid_map_resolution =
       std::isfinite(map_resolution) ? std::max(map_resolution, kEpsilon) : 0.1;
   if (!std::isfinite(sanitized.sample_resolution) ||

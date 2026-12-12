@@ -167,6 +167,9 @@ private:
                           vector<Eigen::Vector3d>& gradient);
   void calcDistanceCost(const vector<Eigen::Vector3d>& q, double& cost,
                         vector<Eigen::Vector3d>& gradient);
+  static double clearancePenalty(double distance, double clearance,
+                                 const Eigen::Vector3d& field_gradient,
+                                 Eigen::Vector3d& gradient);
   void calcFeasibilityCost(const vector<Eigen::Vector3d>& q, double& cost,
                            vector<Eigen::Vector3d>& gradient);
   // 这个是单独规划yaw时设置的约束，后续可能不用这个

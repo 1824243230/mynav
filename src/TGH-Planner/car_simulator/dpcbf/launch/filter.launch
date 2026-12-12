@@ -1,0 +1,23 @@
+<launch>
+  <arg name="bicycle" default="true"/>
+  <arg name="odometry_topic" default="/car_odom"/>
+  <arg name="obstacles_topic" default="/dynamic/obstacles"/>
+  <arg name="control_period" default="0.01"/>
+  <arg name="wheel_base" default="0.5"/>
+  <arg name="max_steering_deg" default="45.0"/>
+  <arg name="max_vel" default="1.9"/>
+  <arg name="max_acc" default="1.5"/>
+  <arg name="max_yaw_rate" default="1.05"/>
+  <node name="dpcbf" pkg="dpcbf" type="dpcbf_node" output="screen" required="true">
+    <rosparam file="$(find dpcbf)/config/dpcbf.yaml"/>
+    <param name="bicycle" value="$(arg bicycle)" type="bool"/>
+    <param name="control_period" value="$(arg control_period)" type="double"/>
+    <param name="wheel_base" value="$(arg wheel_base)" type="double"/>
+    <param name="max_steering_deg" value="$(arg max_steering_deg)" type="double"/>
+    <param name="max_vel" value="$(arg max_vel)" type="double"/>
+    <param name="max_acc" value="$(arg max_acc)" type="double"/>
+    <param name="max_yaw_rate" value="$(arg max_yaw_rate)" type="double"/>
+    <remap from="/car_odom" to="$(arg odometry_topic)"/>
+    <remap from="/dynamic/obstacles" to="$(arg obstacles_topic)"/>
+  </node>
+</launch>

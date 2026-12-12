@@ -26,6 +26,7 @@
 #include "visualization_msgs/Marker.h"
 #include <ros/ros.h>
 
+#include <dpcbf/ObstacleArray.h>
 #include <geometry_msgs/PoseStamped.h>
 #include <nav_msgs/Odometry.h>
 #include <pcl/point_cloud.h>
@@ -42,6 +43,7 @@ int obj_num;
 double _xy_size, _h_size, _vel, _yaw_dot, _acc_r1, _acc_r2, _acc_z, _scale1, _scale2, _interval;
 
 ros::Publisher obj_pub;            // visualize marker
+ros::Publisher tracks_pub;
 vector<ros::Publisher> pose_pubs;  // obj pose (from optitrack)
 vector<LinearObjModel> obj_models;
 
@@ -81,6 +83,7 @@ int main(int argc, char** argv) {
   node.param("obj_generator/interval", _interval, 10.0);//运动状态变化的周期
 
   obj_pub = node.advertise<visualization_msgs::Marker>("/dynamic/obj", 10);
+  tracks_pub = node.advertise<dpcbf::ObstacleArray>("/dynamic/obstacles", 1);
   for (int i = 0; i < obj_num; ++i) {
     ros::Publisher pose_pub =
         node.advertise<geometry_msgs::PoseStamped>("/dynamic/pose_" + to_string(i), 10);
@@ -167,7 +170,6 @@ void updateCallback(const ros::TimerEvent& e) {
   time_update = time_now;
   for (int i = 0; i < obj_num; ++i) {
     obj_models[i].update(dt);
-    visualizeObj(i);
   }
 
   /* ---------- collision ---------- */
@@ -182,6 +184,25 @@ void updateCallback(const ros::TimerEvent& e) {
         obj_models[j].setYawDot(yd2);
       }
     }
+
+  // Use the post-collision velocities and a circle enclosing each rotating
+  // box's footprint. All objects belong to a single, time-aligned snapshot.
+  dpcbf::ObstacleArray snapshot;
+  snapshot.header.stamp = time_now;
+  snapshot.header.frame_id = "world";
+  for (int i = 0; i < obj_num; ++i) {
+    visualizeObj(i);
+    const auto pos = obj_models[i].getPosition();
+    const auto vel = obj_models[i].getVelocity();
+    dpcbf::Obstacle track;
+    track.x = pos.x();
+    track.y = pos.y();
+    track.radius = 0.5 * obj_models[i].getScale().head<2>().norm();
+    track.vx = vel.x();
+    track.vy = vel.y();
+    snapshot.obstacles.push_back(track);
+  }
+  tracks_pub.publish(snapshot);
 }
 
 void visualizeObj(int id) {

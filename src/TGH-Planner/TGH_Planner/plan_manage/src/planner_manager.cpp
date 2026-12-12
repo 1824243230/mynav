@@ -243,10 +243,24 @@ void FastPlannerManager::initPlanModules(ros::NodeHandle& nh) {
     topo_prm_->setEnvironment(edt_environment_);
     topo_prm_->init(nh);
     topo_prm_->setOnly2D(only2D_);
+    if (only2D_ && use_kinodynamic_path && use_optimization) {
+      traffic_.init(nh, [this](const Eigen::Vector2d& p) {return sdf_map_->getDistance2D(p);},
+          [this](const Eigen::Vector2d& p) {
+            if (sdf_map_->getInflateOccupancy2D(p)!=0) return -1.;
+            return sdf_map_->getDistance2D(p);
+          });
+      if (traffic_.enabled()) {
+        topo_prm_->setTemporalEvaluator(
+            [this](uint64_t id, const vector<Eigen::Vector3d>& pts) {
+              return traffic_.score(id,pts);
+            }, traffic_.cfg.max_candidates);
+      }
+    }
   }
   // google::InitGoogleLogging("");
   // google::SetLogDestination(google::GLOG_INFO, (file_path + "test/debuglog/").c_str());      
   
+  if (!save_info_) return;
   record_file_.open(file_path + "Utils/traj_analysis/data/planning_time_cost.txt", std::ios::out);
   if(!record_file_.is_open())
   {
@@ -305,6 +319,17 @@ void FastPlannerManager::TopoPathReplan(Eigen::Vector3d start_pt, Eigen::Vector3
     Eigen::Vector3d start_pt_forward = start_pt;
     start_pt_forward(2) = start_yaw(0);
     topo_prm_->setStartChange(start_change);
+    if (traffic_.cfg.should_stop) {
+      // The topology container is maintained by the existing update timer.
+      // Never start a blocking Voronoi rebuild inside a moving deadline.
+      traffic_.begin();
+      topo_prm_->setTemporalEvaluator(
+          [this](uint64_t id,const vector<Eigen::Vector3d>& pts) {
+            return traffic_.score(id,pts);
+          },traffic_.cfg.max_candidates);
+      if (!traffic_.cfg.should_stop()) selectNextTopoGuidePath(start_pt,start_yaw);
+      return;
+    }
     list<GraphNode::Ptr>            graph;
     vector<vector<Eigen::Vector3d>> raw_paths, filtered_paths, select_paths;
     topo_prm_->findVoroPaths(start_pt_forward, end_pt, vector<Eigen::Vector3d>(), vector<Eigen::Vector3d>(), 
@@ -315,6 +340,7 @@ void FastPlannerManager::TopoPathReplan(Eigen::Vector3d start_pt, Eigen::Vector3
     plan_data_.voronoi_paths_ = topo_prm_->getVoroPathsForPub();
     // plan_data_.topo_guide_path_ = topo_prm_->findDubinsShots(start_pt_forward, 0.5 * kino_path_finder_->getSteerRadius());
     vector<Eigen::Vector3d> path_pts_sprase;
+    if (traffic_.enabled()) traffic_.begin();
     plan_data_.topo_guide_path_ = topo_prm_->findGuidePath(start_pt_forward, path_pts_sprase);
     plan_data_.topo_sample_area_ = topo_prm_->getSampleArea();
     plan_data_.waypoint_ = topo_prm_->generateWayPoint(plan_data_.topo_guide_path_, start_pt);
@@ -326,7 +352,7 @@ bool FastPlannerManager::selectNextTopoGuidePath(
   start_state.z() = Mod2Pi(start_yaw.x());
   vector<Eigen::Vector3d> sparse_path;
   plan_data_.topo_guide_path_ =
-      topo_prm_->findGuidePath(start_state, sparse_path);
+      topo_prm_->findGuidePath(start_state, sparse_path,traffic_.cfg.should_stop);
   return !plan_data_.topo_guide_path_.empty();
 }
 
@@ -335,7 +361,7 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
                                            Eigen::Vector3d start_acc, Eigen::Vector3d end_pt,
                                            Eigen::Vector3d end_vel,
                                            Eigen::Vector3d start_yaw, Eigen::Vector3d end_yaw,
-                                           vector<Eigen::Vector3d>& start_change) {
+                                           vector<Eigen::Vector3d>& start_change,bool* turn_changed) {
 
   std::cout << "[kino replan]: -----------------------" << std::endl;
   cout << "start: position: " << start_pt.transpose() << ", vel: " << start_vel.transpose() << ", acc: "
@@ -349,7 +375,8 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
 
   ros::Time t1, t2;
 
-  local_data_.start_time_ = ros::Time::now();
+  const ros::Time planning_start = ros::Time::now();
+  LocalTrajData pending;
   double t_search = 0.0, t_opt = 0.0, t_adjust = 0.0, t_topo = 0.0;;
 
   Eigen::Vector3d init_pos = start_pt;
@@ -372,14 +399,22 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   
   t_topo = (ros::Time::now() - t1).toSec();
   t1                    = ros::Time::now(); //更新当前时间
-  static vector<Eigen::Vector3d> guide_path_last;
-  if(!plan_data_.topo_guide_path_.empty()) guide_path_last = plan_data_.topo_guide_path_;
-  else ROS_WARN("[Topo]: No guide path found, using last one.");
+  if (plan_data_.topo_guide_path_.empty()) return false;
   // 混合 A* 在此接入规划流水线：Guide Path 仅影响启发项，起终点状态和
   // ESDF 地图共同决定搜索结果。search() 返回状态码，轨迹稍后由 getKinoTraj() 取出。
-  kino_path_finder_->reset();
-  kino_path_finder_->setGuidePath(guide_path_last);
-  int status = kino_path_finder_->search(start_pt, start_vel, start_acc, start_yaw(0), end_pt, end_vel, end_yaw(0), true);
+  const auto& stop=traffic_.cfg.should_stop;
+  auto search=[&](bool initial) {
+    if (stop && stop()) return int(KinodynamicAstar2D::TIMED_OUT);
+    kino_path_finder_->reset();
+    if (initial) kino_path_finder_->setGuidePath(plan_data_.topo_guide_path_);
+    if (stop)
+      return kino_path_finder_->searchUntil(start_pt,start_vel,start_acc,start_yaw(0),
+                                           end_pt,end_vel,end_yaw(0),initial,stop);
+    return kino_path_finder_->search(start_pt,start_vel,start_acc,start_yaw(0),
+                                     end_pt,end_vel,end_yaw(0),initial);
+  };
+  int status=search(true);
+  if (status==KinodynamicAstar2D::TIMED_OUT) return false;
   if (status == KinodynamicAstar::NO_PATH) 
   {
     cout << "[kino replan]: kinodynamic search fail!" << endl;
@@ -389,8 +424,8 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
     // 这个主要是给（主要触发）是在由悬停状态开始搜索的时候，如果在飞行过程中进行搜索，似乎都不需要二次搜索
     // 可以从traj_cmd期望的轨迹看到，如果是飞行过程中进行搜索，轨迹都是连续的；而如果是悬停状态开始搜索，则轨迹是不连续的
     // 这里的初始状态都是在每次调用search时计算的，如果时悬停状态，加速度是0，所以很有可能搜索不到路径
-    kino_path_finder_->reset();
-    status = kino_path_finder_->search(start_pt, start_vel, start_acc, start_yaw(0), end_pt, end_vel, end_yaw(0), false);
+    status=search(false);
+    if (status==KinodynamicAstar2D::TIMED_OUT) return false;
 
     if (status == KinodynamicAstar::NO_PATH) {
       cout << "[kino replan]: Can't find path!! in retry." << endl;
@@ -403,6 +438,14 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
     cout << "[kino replan]: kinodynamic search success. -------------init--------" << endl;
   }
 
+  if (stop && stop()) return false;
+  if (turn_changed && !stop && traffic_.adaptive() && start_vel.norm()<=.05 &&
+      status==KinodynamicAstar2D::REACH_END) {
+    const double advantage=traffic_.turnAdvantage(end_pt.head<2>(),kino_path_finder_->getSteerRadius());
+    if (advantage!=0.)
+      *turn_changed=kino_path_finder_->reconsiderDirectTurn(
+          {end_pt.x(),end_pt.y(),end_yaw.x()},advantage);
+  }
   auto visitedNodes = kino_path_finder_->getVisitedNodes();
   vector<Eigen::Vector3d> visited_nodes;
   for(const auto & node : visitedNodes)
@@ -483,7 +526,7 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   if(save_info_) { saveBsplineInfo(init, "init"); }
   if(save_info_) { saveGeoPathInfo(plan_data_.kino_path_, "geo", delta_t_geo); }
   if(save_info_) { savePointsToFile(point_set, src_file + "path_sample.txt"); }
-  local_data_.position_traj_tmp_ = init;
+  pending.position_traj_tmp_ = init;
   //下面计算一下，开始和结尾两个控制点的连线方向是不是和规划的一样
   // std::cout << "ctrl_pts:\n" << ctrl_pts.matrix() << std::endl;
   int ctrl_pts_num = ctrl_pts.rows();
@@ -518,6 +561,7 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   ros::Time opt_t1, opt_t2, opt_t3, opt_t4, opt_t5, opt_t6;
   opt_t1 = ros::Time::now();
   auto ctrl_pts_before = ctrl_pts;
+  if (stop && (stop() || ctrl_pts.rows()>256)) return false;
   if(only2D_)
     ctrl_pts = bspline_optimizers_[0]->BsplineOptimizeTraj(ctrl_pts, ts, cost_function, 4, 1);
   else
@@ -533,7 +577,7 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   // }
   { 
     auto traj_opt = NonUniformBspline(ctrl_pts, 3, ts);
-    local_data_.position_traj_tmp_ = traj_opt;
+    pending.position_traj_tmp_ = traj_opt;
     if(save_info_) saveBsplineInfo(traj_opt, "opt"); 
   }
   // Ctrl points yaw constraint
@@ -541,10 +585,10 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   {
     int cost_function = BsplineOptimizer::NORMAL_PHASE | BsplineOptimizer::CTRLPTYAW;
     // cost_function &= ~BsplineOptimizer::SMOOTHNESS;
+    if (stop && stop()) return false;
     auto ctrl_pts_yaw_constr = bspline_optimizers_[4]->BsplineOptimizeTraj(ctrl_pts_before, ts, cost_function, 4, 1);
     NonUniformBspline traj_yaw_constrin(ctrl_pts_yaw_constr, 3, ts);
     if(save_info_){ saveBsplineInfo(traj_yaw_constrin, "mid"); }
-    // local_data_.position_traj_tmp_ = traj_yaw_constrin;// 
     // ctrl_pts = ctrl_pts_yaw_constr;
     opt_t3 = ros::Time::now();
     int fix_num_start, fix_num_end;
@@ -558,10 +602,11 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
     }
     cost_function = BsplineOptimizer::NORMAL_PHASE;
     cost_function = cost_function | BsplineOptimizer::CTRLPTYAWS2;
+    if (stop && stop()) return false;
     auto ctrl_pts_yaw_mid = bspline_optimizers_[5]->BsplineOptimizeTraj
                             (ctrl_pts_yaw_constr, ts, cost_function, 1, 1, fix_num_start, fix_num_end, 0);
     NonUniformBspline traj_yaw_mid(ctrl_pts_yaw_mid, 3, ts);
-    local_data_.position_traj_tmp_ = traj_yaw_mid;
+    pending.position_traj_tmp_ = traj_yaw_mid;
     if(save_info_) saveBsplineInfo(traj_yaw_mid, "yaw_constr");
     ctrl_pts = ctrl_pts_yaw_mid;
     opt_t4 = ros::Time::now();
@@ -582,26 +627,24 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
     // int cost_function = BsplineOptimizer::PERCEPTION;
     int cost_function = BsplineOptimizer::NORMAL_PHASE | BsplineOptimizer::PERCEPTION;
     // cost_function &= ~BsplineOptimizer::FEASIBILITY;
-    auto ctrl_pts_new = bspline_optimizers_[3]->BsplineOptimizeTraj(ctrl_pts, ts, cost_function, 1, 1, -1, -1, 0);   
+    if (stop && stop()) return false;
+    auto ctrl_pts_new = bspline_optimizers_[3]->BsplineOptimizeTraj(ctrl_pts, ts, cost_function, 1, 1, -1, -1, 0);
     // if(bspline_optimizers_[3]->getFlag() != 0 && bspline_optimizers_[3]->getMidCtrlPt().rows() > 0)
     // {
     //   NonUniformBspline traj_perception_mid(bspline_optimizers_[3]->getMidCtrlPt(), 3, ts);
     //   if(save_info_){saveBsplineInfo(traj_perception_mid, "mid");}    
-    //   local_data_.position_traj_tmp_ = traj_perception_mid;// 使用考虑perception的规划  
     // }
 
     NonUniformBspline traj_perception_mid(ctrl_pts_new, 3, ts);
     plan_data_.block_pts_ = bspline_optimizers_[3]->getPerceptionInfo();    
     plan_data_.block_pts_[3] = traj_perception_mid.evaluateDeBoorT(plan_data_.block_pts_[3](0));
     if(save_info_) {saveBsplineInfo(traj_perception_mid, "perception");} 
-    // local_data_.position_traj_tmp_ = traj_perception_mid;//   
     opt_t5 = ros::Time::now();
     // cost_function = cost_function | BsplineOptimizer::CTRLPTYAWS3;
     // auto ctrl_pts_new2 = bspline_optimizers_[6]->BsplineOptimizeTraj(ctrl_pts, ts, cost_function, 1, 1, -1, -1, 0);   
     opt_t6 = ros::Time::now();
     // NonUniformBspline traj_perception_mid2(ctrl_pts_new2, 3, ts);
     // if(save_info_) {saveBsplineInfo(traj_perception_mid2, "mid");}   
-    // local_data_.position_traj_tmp_ = traj_perception_mid2;// 
     ctrl_pts = ctrl_pts_new;
   }
   // std::cout << "Opt time: \n smooth: " << (opt_t2 - opt_t1).toSec() * 1000 << ". \n yawS1: " << (opt_t3 - opt_t2).toSec() * 1000 << 
@@ -615,7 +658,6 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   NonUniformBspline pos = NonUniformBspline(ctrl_pts, 3, ts);
 
 
-  // local_data_.position_traj_tmp_ = pos;
   // double                  tm, tmp;
   // pos.getTimeSpan(tm, tmp);
   // std::cout << "BSpline traj points Before Time Reallocate: ------------" << std::endl; 
@@ -633,6 +675,7 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   constexpr int kMaxTimeReallocationIterations = 30;
   int iter_num = 0;
   while (!feasible && ros::ok() && iter_num < kMaxTimeReallocationIterations) {
+    if (stop && stop()) return false;
     pos.reallocateTime();
     // reallocateTime reports violations encountered BEFORE modifying knots.
     // Acceptance must check the actual, updated trajectory.
@@ -675,64 +718,94 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   if (tn / to > 3.0) ROS_ERROR("reallocate error.");
 
   t_adjust = (ros::Time::now() - t1).toSec();
-  double t_total_e = (ros::Time::now() - local_data_.start_time_).toSec();
-  // save planned results
-
-  // Perform a final hard collision/non-finite check on the exact B-spline
-  // that would be published. Optimizer costs alone are not an acceptance test.
-  constexpr double kTrajectoryValidationStep = 0.02;
-  constexpr double kTopologySampleStep = 0.1;
-  constexpr double kMinimumObstacleClearance = 0.15;
-  constexpr double kDuplicatePointDistanceSquared = 1e-12;
-  const double trajectory_duration = pos.getTimeSum();
-  if (!std::isfinite(trajectory_duration) || trajectory_duration <= 0.0) {
-    ROS_WARN_THROTTLE(1.0, "Reject final B-spline: invalid duration.");
-    return false;
-  }
+  double t_total_e = (ros::Time::now() - planning_start).toSec();
   vector<Eigen::Vector3d> accepted_trajectory;
-  accepted_trajectory.reserve(
-      static_cast<size_t>(std::ceil(trajectory_duration / kTopologySampleStep)) + 2);
-  double next_topology_sample = 0.0;
-  for (double t = 0.0; t < trajectory_duration;
-       t += kTrajectoryValidationStep) {
-    Eigen::Vector3d point = pos.evaluateDeBoorT(t);
-    const double query_time = pp_.dynamic_ ? t : -1.0;
-    const double clearance = point.allFinite()
-        ? edt_environment_->evaluateCoarseEDT(point, query_time, only2D_)
-        : std::numeric_limits<double>::quiet_NaN();
-    if (!std::isfinite(clearance) ||
-        clearance < kMinimumObstacleClearance) {
-      ROS_WARN_THROTTLE(1.0, "Reject final B-spline: non-finite or collision point detected.");
+  // Try all remaining timings on this route before excluding its topology.
+  auto validate = [&](NonUniformBspline& pos) {
+    // Perform a final hard collision/non-finite check on the exact B-spline
+    // that would be published. Optimizer costs alone are not an acceptance test.
+    constexpr double kTrajectoryValidationStep = 0.02;
+    constexpr double kTopologySampleStep = 0.1;
+    const double kMinimumObstacleClearance = traffic_.enabled() ? traffic_.cfg.static_clearance : 0.15;
+    constexpr double kDuplicatePointDistanceSquared = 1e-12;
+    const double trajectory_duration = pos.getTimeSum();
+    if (!std::isfinite(trajectory_duration) || trajectory_duration <= 0.0) {
+      ROS_WARN_THROTTLE(1.0, "Reject final B-spline: invalid duration.");
       return false;
     }
-    if (t + 1e-9 >= next_topology_sample) {
-      accepted_trajectory.push_back(point);
-      next_topology_sample += kTopologySampleStep;
+    accepted_trajectory.clear();
+    accepted_trajectory.reserve(
+        static_cast<size_t>(std::ceil(trajectory_duration / kTopologySampleStep)) + 2);
+    double next_topology_sample = 0.0;
+    for (double t = 0.0; t < trajectory_duration;
+         t += kTrajectoryValidationStep) {
+      if (stop && stop()) return false;
+      Eigen::Vector3d point = pos.evaluateDeBoorT(t);
+      const double query_time = pp_.dynamic_ ? t : -1.0;
+      const double clearance = point.allFinite()
+          ? edt_environment_->evaluateCoarseEDT(point, query_time, only2D_)
+          : std::numeric_limits<double>::quiet_NaN();
+      if (!std::isfinite(clearance) ||
+          clearance < kMinimumObstacleClearance) {
+        ROS_WARN_THROTTLE(1.0, "Reject final B-spline: non-finite or collision point detected.");
+        return false;
+      }
+      if (t + 1e-9 >= next_topology_sample) {
+        accepted_trajectory.push_back(point);
+        next_topology_sample += kTopologySampleStep;
+      }
     }
-  }
-  Eigen::Vector3d final_point = pos.evaluateDeBoorT(trajectory_duration);
-  const double final_query_time = pp_.dynamic_ ? trajectory_duration : -1.0;
-  const double final_clearance = final_point.allFinite()
-      ? edt_environment_->evaluateCoarseEDT(final_point, final_query_time, only2D_)
-      : std::numeric_limits<double>::quiet_NaN();
-  if (!std::isfinite(final_clearance) ||
-      final_clearance < kMinimumObstacleClearance) {
-    ROS_WARN_THROTTLE(1.0, "Reject final B-spline endpoint: non-finite or in collision.");
+    Eigen::Vector3d final_point = pos.evaluateDeBoorT(trajectory_duration);
+    const double final_query_time = pp_.dynamic_ ? trajectory_duration : -1.0;
+    const double final_clearance = final_point.allFinite()
+        ? edt_environment_->evaluateCoarseEDT(final_point, final_query_time, only2D_)
+        : std::numeric_limits<double>::quiet_NaN();
+    if (!std::isfinite(final_clearance) ||
+        final_clearance < kMinimumObstacleClearance) {
+      ROS_WARN_THROTTLE(1.0, "Reject final B-spline endpoint: non-finite or in collision.");
+      return false;
+    }
+    if (accepted_trajectory.empty() ||
+        (accepted_trajectory.back() - final_point).squaredNorm() >
+            kDuplicatePointDistanceSquared) {
+      accepted_trajectory.push_back(final_point);
+    }
+
+    // Commit is atomic with downstream acceptance and verifies that the final
+    // optimized trajectory remains in the TCBS-proposed topology.
+    pending.position_traj_ = pos;
+    pending.start_time_ = planning_start;
+    updateTrajInfo(pending,local_data_.traj_id_+1);
+    if (stop && stop()) return false;
+    planYawForTrajectory(pending,start_yaw,end_yaw);
+    if (stop && stop()) return false;
+    if (traffic_.enabled() && !traffic_.verify(pending)) {
+      ROS_WARN_THROTTLE(0.5, "[Traffic] post-yaw validation rejected (%s)",traffic_.reason().c_str());
+      return false;
+    }
+    return true;
+  };
+  if (traffic_.enabled()) {
+    if (!traffic_.retime(pos,topo_prm_->pendingPathId(),validate)) {
+      ROS_WARN_THROTTLE(0.5, "[Traffic] timing rejected (%s)",traffic_.reason().c_str());
+      return false;
+    }
+  } else if (!validate(pos)) {
     return false;
   }
-  if (accepted_trajectory.empty() ||
-      (accepted_trajectory.back() - final_point).squaredNorm() >
-          kDuplicatePointDistanceSquared) {
-    accepted_trajectory.push_back(final_point);
+  if (stop) {
+    if (stop()) return false;
+    candidate_plan_.trajectory=std::move(pending);
+    candidate_plan_.topology_path_id=topo_prm_->pendingPathId();
+    candidate_plan_.planning_success=true;
+    pending_points_=std::move(accepted_trajectory);
+    return true;
   }
-
-  // Commit is atomic with downstream acceptance and verifies that the final
-  // optimized trajectory remains in the TCBS-proposed topology.
   if (!topo_prm_->tryCommitGuidePath(accepted_trajectory)) {
     return false;
   }
 
-  local_data_.position_traj_ = pos;
+  local_data_ = std::move(pending);
 
   double t_total = t_search + t_opt + t_adjust;
   cout << "[kino replan]: total time [ms]: " << t_total_e * 1000 << ", topo: " << t_topo * 1000 << ", search: " << t_search * 1000 << ", optimize: " << t_opt * 1000
@@ -742,13 +815,75 @@ bool FastPlannerManager::kinodynamicReplan(Eigen::Vector3d start_pt, Eigen::Vect
   pp_.time_optimize_ = t_opt;
   pp_.time_adjust_   = t_adjust;
 
-  updateTrajInfo();
   return true;
 }
 
 // !SECTION
 
 // SECTION topological replanning
+
+void FastPlannerManager::discardRolling() {
+  candidate_plan_.reset();
+  pending_points_.clear();
+  topo_prm_->discardPendingGuidePath();
+  traffic_.cfg.should_stop={};
+}
+
+bool FastPlannerManager::commitRolling(const std::function<bool()>& authorize) {
+  auto& candidate=candidate_plan_.trajectory;
+  const auto& stop=traffic_.cfg.should_stop;
+  if (!stop || stop() || !candidate_plan_.planning_success ||
+      !candidate_plan_.topology_path_id ||
+      candidate_plan_.topology_path_id!=topo_prm_->pendingPathId() ||
+      candidate.traj_id_!=local_data_.traj_id_+1) return false;
+  const auto id=candidate_plan_.topology_path_id;
+  if (!topo_prm_->currentGuideMatches(id,traffic_.scoredGuide(id),stop)) {
+    ROS_WARN("[Traffic] current guide changed before commit");
+    return false;
+  }
+  // Check the exact geometry against the latest map after yielding to callbacks.
+  for (double t=0.;t<candidate.duration_+.02;t+=.02) {
+    if (stop()) return false;
+    Eigen::Vector3d point=candidate.position_traj_.evaluateDeBoorT(std::min(t,candidate.duration_));
+    const double d=edt_environment_->evaluateCoarseEDT(point,pp_.dynamic_?t:-1.,only2D_);
+    if (!std::isfinite(d) || d<traffic_.cfg.static_clearance) return false;
+  }
+  if (!traffic_.verify(candidate) || stop() ||
+      !topo_prm_->tryCommitGuidePath(pending_points_,stop,authorize)) return false;
+  local_data_=std::move(candidate);
+  return true;
+}
+
+bool FastPlannerManager::repairTiming(double elapsed) {
+  // Keep the executed knots and the entire current cubic support. Only the
+  // future timing can change. Recheck geometry since knot spacing changes it.
+  if (elapsed < 0.0 || local_data_.duration_ > 12. || elapsed + 0.8 >= local_data_.duration_) return false;
+  LocalTrajData candidate = local_data_;
+  auto& pos = candidate.position_traj_;
+  auto knots = pos.getKnot();
+  const int first = int(std::upper_bound(knots.data(),knots.data()+knots.size(),elapsed)
+                        -knots.data()) + 2;
+  if (first >= knots.size()-4) return false;
+  for (int i=first+1; i<knots.size(); ++i) {
+    const double t=knots(i)-knots(first);
+    knots(i) += 0.45*t*std::min(1.,t);
+  }
+  pos.setKnot(knots);
+  if (!pos.checkFeasibility(false)) return false;
+  updateTrajInfo(candidate,local_data_.traj_id_+1);
+  for (double t=elapsed;t<candidate.duration_+0.02;t+=0.02) {
+    Eigen::Vector3d p=pos.evaluateDeBoorT(std::min(t,candidate.duration_));
+    if (!p.allFinite()) return false;
+    const double d=edt_environment_->evaluateCoarseEDT(p,-1.,true);
+    if (!std::isfinite(d) || d<traffic_.cfg.static_clearance) return false;
+  }
+  const double initial=local_data_.yaw_traj_.evaluateDeBoorT(0.)[0];
+  const double end=local_data_.yaw_traj_.evaluateDeBoorT(local_data_.duration_)[0];
+  planYawForTrajectory(candidate,{initial,0.,0.},{end,0.,0.});
+  if (!traffic_.verifyRemaining(candidate,elapsed)) return false;
+  local_data_=std::move(candidate);
+  return true;
+}
 
 bool FastPlannerManager::planGlobalTraj(const Eigen::Vector3d& start_pos) {
   plan_data_.clearTopoPaths();
@@ -1101,11 +1236,15 @@ void FastPlannerManager::findCollisionRange(vector<Eigen::Vector3d>& colli_start
 // 将当前计算出来的路径结果更新local_data_
 // 具体地、更新轨迹、速度、加速度、起点、时间周期和轨迹编号
 void FastPlannerManager::updateTrajInfo() {
-  local_data_.velocity_traj_     = local_data_.position_traj_.getDerivative();
-  local_data_.acceleration_traj_ = local_data_.velocity_traj_.getDerivative();
-  local_data_.start_pos_         = local_data_.position_traj_.evaluateDeBoorT(0.0);
-  local_data_.duration_          = local_data_.position_traj_.getTimeSum();//整一条轨迹的耗时？
-  local_data_.traj_id_ += 1;
+  updateTrajInfo(local_data_,local_data_.traj_id_+1);
+}
+
+void FastPlannerManager::updateTrajInfo(LocalTrajData& trajectory, int traj_id) {
+  trajectory.velocity_traj_     = trajectory.position_traj_.getDerivative();
+  trajectory.acceleration_traj_ = trajectory.velocity_traj_.getDerivative();
+  trajectory.start_pos_         = trajectory.position_traj_.evaluateDeBoorT(0.0);
+  trajectory.duration_          = trajectory.position_traj_.getTimeSum();//整一条轨迹的耗时？
+  trajectory.traj_id_ = traj_id;
 }
 
 
@@ -1115,10 +1254,15 @@ void FastPlannerManager::updateTrajInfo() {
 // 在优化阶段，用中间的yaw当作waypoints来引导
 // 这么做的目的是防止smooth项来yaw角全部拉平
 void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::Vector3d& end_yaw_traj) {
+  planYawForTrajectory(local_data_,start_yaw,end_yaw_traj);
+}
+
+void FastPlannerManager::planYawForTrajectory(LocalTrajData& trajectory,
+    const Eigen::Vector3d& start_yaw, const Eigen::Vector3d& end_yaw_traj) {
   // ROS_INFO("plan yaw");
   auto t1 = ros::Time::now();
   // calculate waypoints of heading
-  auto&  pos      = local_data_.position_traj_;
+  auto&  pos      = trajectory.position_traj_;
   double duration = pos.getTimeSum();
 
   double dt_yaw  = 0.3;
@@ -1152,7 +1296,7 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
       else if((waypt(0) - last_yaw_record) > 1.5 * M_PI) waypt(0) -= 2*M_PI;
       last_yaw_record = waypt(0);
     } else {
-      waypt = waypts.back();
+      waypt = waypts.empty() ? Eigen::Vector3d(last_yaw, 0, 0) : waypts.back();
     }
     // std::cout << "yaw: " << waypt(0) << std::endl;
     waypts.push_back(waypt);
@@ -1169,7 +1313,7 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
       dt_yaw, (1 / 3.0) * dt_yaw * dt_yaw;
   yaw.block(0, 0, 3, 1) = states2pts * Eigen::Vector3d(last_yaw, 0.0, 0.0);
 
-  Eigen::Vector3d end_v = local_data_.velocity_traj_.evaluateDeBoorT(duration - 0.1);
+  Eigen::Vector3d end_v = trajectory.velocity_traj_.evaluateDeBoorT(duration - 0.1);
   Eigen::Vector3d end_yaw(atan2(end_v(1), end_v(0)), 0, 0);
   // 注意这里end_yaw直接用外部输入的了
   end_yaw = end_yaw_traj;
@@ -1186,14 +1330,14 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
     double delta_t = duration / (seg_num + 3 - 1);
     for(double t = 0; t <= duration + 1e-5; t += delta_t)
     {
-      yaw_dot_constraints.push_back(local_data_.velocity_traj_.evaluateDeBoorT(t).norm() * tan(60 / 57.3) / 0.6);
+      yaw_dot_constraints.push_back(trajectory.velocity_traj_.evaluateDeBoorT(t).norm() * tan(60 / 57.3) / 0.6);
       // yaw_dot_constraints.push_back(std::numeric_limits<double>::max());
       // std::cout << yaw_dot_constraints.back() << std::endl;
     }
   }
   std::vector<double> yaw_dot_desire_curve;
   string yaw_dot_desire_file = string(src_file + "angle_vel_constr.txt");
-  NonUniformBspline  vel      = local_data_.position_traj_.getDerivative();
+  NonUniformBspline  vel      = trajectory.position_traj_.getDerivative();
   double t_duration = vel.getTimeSum();
   for(double t = 0; t < t_duration + 1e-5; t += 0.05)
   {
@@ -1207,6 +1351,7 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
   bspline_optimizers_[1]->setWaypoints(waypts, waypt_idx);
   int cost_func = BsplineOptimizer::SMOOTHNESS | BsplineOptimizer::WAYPOINTS;
   auto yaw_origin = yaw;
+  if (traffic_.cfg.should_stop && traffic_.cfg.should_stop()) return;
   if(only2D_)
     yaw           = bspline_optimizers_[1]->BsplineOptimizeTraj(yaw, dt_yaw, cost_func, 4, 1);
   else
@@ -1219,6 +1364,7 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
     bspline_optimizers_[2]->setWaypoints(waypts, waypt_idx);
     bspline_optimizers_[2]->setYawDotConstrains(yaw_dot_constraints);
     int cost_func =  BsplineOptimizer::SMOOTHNESS | BsplineOptimizer::WAYPOINTS | BsplineOptimizer::FEASIBILITYYaw;
+    if (traffic_.cfg.should_stop && traffic_.cfg.should_stop()) return;
     yaw_origin           = bspline_optimizers_[2]->BsplineOptimizeTraj(yaw_origin, dt_yaw, cost_func, 1, 1);
     
     opt2_succ = bspline_optimizers_[2]->getFlag();
@@ -1230,9 +1376,9 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
   }
 
   // update traj info
-  local_data_.yaw_traj_.setUniformBspline(yaw, 3, dt_yaw);
-  local_data_.yawdot_traj_    = local_data_.yaw_traj_.getDerivative();
-  local_data_.yawdotdot_traj_ = local_data_.yawdot_traj_.getDerivative();
+  trajectory.yaw_traj_.setUniformBspline(yaw, 3, dt_yaw);
+  trajectory.yawdot_traj_    = trajectory.yaw_traj_.getDerivative();
+  trajectory.yawdotdot_traj_ = trajectory.yawdot_traj_.getDerivative();
 
 
   vector<double> path_yaw;
@@ -1244,9 +1390,9 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw, const Eigen::
   // 这个地方应该不用打开。如果打开的话，虽然yaw角更平滑了，但是其实就跟不上轨迹了？
   if(opt2_succ != 0)
   {
-    local_data_.yaw_traj_.setUniformBspline(yaw_origin, 3, dt_yaw);
-    local_data_.yawdot_traj_    = local_data_.yaw_traj_.getDerivative();
-    local_data_.yawdotdot_traj_ = local_data_.yawdot_traj_.getDerivative();
+    trajectory.yaw_traj_.setUniformBspline(yaw_origin, 3, dt_yaw);
+    trajectory.yawdot_traj_    = trajectory.yaw_traj_.getDerivative();
+    trajectory.yawdotdot_traj_ = trajectory.yawdot_traj_.getDerivative();
   }
 
   // std::cout << "[plan yaw] plan heading: " << (ros::Time::now() - t1).toSec() << ", last yaw: " << last_yaw << ", use FeasYAW: " << opt2_succ << std::endl;

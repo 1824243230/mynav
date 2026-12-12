@@ -27,6 +27,7 @@
 #include <path_searching/risk_aware_graph_manager.h>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 
 void savePointsToFile(const std::vector<Eigen::Vector3d>& points, const std::string& filename) {
     // 创建输出文件流对象
@@ -88,11 +89,6 @@ bool visLineStep_ = false;
 std::string file_path_;
 
 namespace fast_planner {
-namespace {
-
-constexpr double kTCBSScoreTieEpsilon = 1e-9;
-
-}  // namespace
 
 TopologyPRM::TopologyPRM(/* args */) {}
 
@@ -139,7 +135,6 @@ void TopologyPRM::init(ros::NodeHandle& nh) {
   astar2D_path_finder_->init();
   risk_aware_edge_.reset(new RiskAwareEdge());
   risk_aware_edge_->init(nh, edt_environment_->sdf_map_->getRiskMapManager(), resolution_);
-  risk_aware_path_selector_.reset(new RiskAwarePathSelector());
   risk_aware_path_selector_->init(
       nh, edt_environment_->sdf_map_->getRiskMapManager(), resolution_);
   risk_aware_graph_manager_.reset(new RiskAwareGraphManager(
@@ -202,7 +197,6 @@ void TopologyPRM::initForTest(ros::NodeHandle& nh) {
   astar2D_path_finder_->setEnvironment(edt_environment_);
   risk_aware_edge_.reset(new RiskAwareEdge());
   risk_aware_edge_->init(nh, edt_environment_->sdf_map_->getRiskMapManager(), resolution_);
-  risk_aware_path_selector_.reset(new RiskAwarePathSelector());
   risk_aware_path_selector_->init(
       nh, edt_environment_->sdf_map_->getRiskMapManager(), resolution_);
   risk_aware_graph_manager_.reset(new RiskAwareGraphManager(
@@ -251,6 +245,8 @@ void TopologyPRM::findVoroPaths(Eigen::Vector3d start, Eigen::Vector3d end,
   // std::cout << "skip_scale_: " << skip_scale_ << std::endl;
   start_pts_ = start_pts;
   end_pts_ = end_pts;
+  discardPendingGuidePath();
+  risk_aware_path_selector_->beginCycle();
   record_data_.reset();
   
   // 关闭preprocess并清理掉path_container的话，就相当于关闭了TopoPathSet
@@ -343,6 +339,8 @@ void TopologyPRM::findTopoPaths(Eigen::Vector3d start, Eigen::Vector3d end,
   // std::cout << "skip_scale_: " << skip_scale_ << std::endl;
   start_pts_ = start_pts;
   end_pts_ = end_pts;
+  discardPendingGuidePath();
+  risk_aware_path_selector_->beginCycle();
   record_data_.reset();
   
   // 关闭preprocess并清理掉path_container的话，就相当于关闭了TopoPathSet
@@ -636,7 +634,9 @@ Eigen::Vector3d TopologyPRM::getSample() {
 // skip_mode为1，用skip_scale降采样
 // skip_mode为2，用2*skip_scale降采样，用于sameTopoPath()
 bool TopologyPRM::lineVisib(const Eigen::Vector3d& p1, const Eigen::Vector3d& p2, double thresh,
-                            Eigen::Vector3d& pc, int caster_id, int skip_mode) {
+                            Eigen::Vector3d& pc, int caster_id, int skip_mode,
+                            const std::function<bool()>& stop) {
+  if (stop && stop()) return false;
   Eigen::Vector3d ray_pt;
   Eigen::Vector3i pt_id;
   Eigen::Vector2i pt_id_2d;
@@ -692,6 +692,7 @@ bool TopologyPRM::lineVisib(const Eigen::Vector3d& p1, const Eigen::Vector3d& p2
   int iter = 0;
   // while会跳过最后一个点
   while (casters_[caster_id].step(ray_pt)) {
+    if (stop && stop()) return false;
     if(skip_mode >= 1 && (iter % step_num) != 0)
     {
         ++iter;
@@ -1027,8 +1028,10 @@ void TopologyPRM::selectShortPathsV2(const vector<vector<Eigen::Vector3d>>& path
 
 
 bool TopologyPRM::sameTopoPath(const vector<Eigen::Vector3d>& path1,
-                               const vector<Eigen::Vector3d>& path2, double thresh, bool preprocess) {
-  ++hec_check_count_;
+                               const vector<Eigen::Vector3d>& path2, double thresh, bool preprocess,
+                               const std::function<bool()>& stop) {
+  if (stop && stop()) return false;
+  if (!stop) ++hec_check_count_;
   vector<Eigen::Vector3d> newPath1, newPath2;
   if(preprocess)
   {
@@ -1063,8 +1066,10 @@ bool TopologyPRM::sameTopoPath(const vector<Eigen::Vector3d>& path1,
 
   // std::cout << "pt num: " << pt_num << std::endl;
 
-  vector<Eigen::Vector3d> pts1 = discretizePath(newPath1, pt_num);
-  vector<Eigen::Vector3d> pts2 = discretizePath(newPath2, pt_num);
+  vector<Eigen::Vector3d> pts1 = discretizePath(newPath1, pt_num, stop);
+  if (pts1.empty()) return false;
+  vector<Eigen::Vector3d> pts2 = discretizePath(newPath2, pt_num, stop);
+  if (pts2.empty()) return false;
 
   Eigen::Vector3d pc;
   bool vis;
@@ -1080,9 +1085,9 @@ bool TopologyPRM::sameTopoPath(const vector<Eigen::Vector3d>& path1,
     // }
 
     // TODO: 这里应该排除掉line上的那个点，不然会出错
-    vis = lineVisib(pts1[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode);
+    vis = lineVisib(pts1[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode, stop);
     if (!vis)return false;
-    vis = lineVisib(pts2[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode);
+    vis = lineVisib(pts2[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode, stop);
     if (!vis)return false;      
   }
   for (int i = 0.5 * pt_num; i < pt_num; ++i) {
@@ -1093,9 +1098,9 @@ bool TopologyPRM::sameTopoPath(const vector<Eigen::Vector3d>& path1,
     //   return false;
     // }
     // TODO: 这里应该排除掉line上的那个点，不然会出错
-    vis = lineVisib(pts1[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode);
+    vis = lineVisib(pts1[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode, stop);
     if (!vis)return false;
-    vis = lineVisib(pts2[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode);
+    vis = lineVisib(pts2[i], 0.5 * (pts1[i] + pts2[i]), skip_mode * clearance_, pc, 0, skip_mode, stop);
     if (!vis)return false;      
   }
 
@@ -1150,46 +1155,6 @@ void TopologyPRM::updatePathCost(TopoPath& path) {
   path.risk_edges = cost.edges;
 }
 
-bool TopologyPRM::isBetterTCBSCandidate(const TopoPath& candidate,
-                                        const TopoPath* best) const {
-  if (!candidate.tcbs_score.feasible) return false;
-  if (best == nullptr) return true;
-
-  const double candidate_score = candidate.tcbs_score.bottleneck;
-  const double best_score = best->tcbs_score.bottleneck;
-  if (candidate_score < best_score - kTCBSScoreTieEpsilon) return true;
-  if (std::abs(candidate_score - best_score) > kTCBSScoreTieEpsilon) return false;
-
-  // Stable secondary ordering for equal bottleneck scores: shorter path first,
-  // then the persistent path instance ID.
-  if (candidate.length < best->length - kTCBSScoreTieEpsilon) return true;
-  if (std::abs(candidate.length - best->length) > kTCBSScoreTieEpsilon) return false;
-  return candidate.path_id < best->path_id;
-}
-
-void TopologyPRM::findBestTCBSCandidates(const vector<TopoPath*>& candidates,
-                                         int& keep_index,
-                                         int& challenger_index) {
-  keep_index = -1;
-  challenger_index = -1;
-  const bool has_current_topology = !last_best_path_.empty();
-
-  for (std::size_t index = 0; index < candidates.size(); ++index) {
-    TopoPath* candidate = candidates[index];
-    if (!candidate->tcbs_score.feasible) continue;
-
-    // A Keep candidate belongs to the currently selected topology H_t; every
-    // other feasible candidate is a Challenger.
-    const bool is_keep = has_current_topology &&
-        sameTopoPath(candidate->path, last_best_path_, 0.0, true);
-    int& best_index = is_keep ? keep_index : challenger_index;
-    const TopoPath* best = best_index >= 0 ? candidates[best_index] : nullptr;
-    if (isBetterTCBSCandidate(*candidate, best)) {
-      best_index = static_cast<int>(index);
-    }
-  }
-}
-
 void TopologyPRM::logPathCosts() const {
   const vector<TopologicalPathCost> costs = getPathCosts();
   for (size_t index = 0; index < costs.size(); ++index) {
@@ -1208,11 +1173,13 @@ double TopologyPRM::pathLength(const vector<Eigen::Vector3d>& path) {
   return length;
 }
 
-vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d>& path, int pt_num) {
+vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d>& path, int pt_num,
+                                                   const std::function<bool()>& stop) {
   vector<double> len_list;
   len_list.push_back(0.0);
 
   for (int i = 0; i < path.size() - 1; ++i) {
+    if (stop && stop()) return {};
     double inc_l = (path[i + 1] - path[i]).norm();
     len_list.push_back(inc_l + len_list[i]);
   }
@@ -1224,6 +1191,7 @@ vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d
 
   vector<Eigen::Vector3d> dis_path;
   for (int i = 0; i < pt_num; ++i) {
+    if (stop && stop()) return {};
     cur_l = double(i) * dl;
     if (i == pt_num - 1) {
         dis_path.push_back(path.back());
@@ -1232,6 +1200,7 @@ vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d
     // find the range cur_l in
     int idx = -1;
     for (int j = 0; j < len_list.size() - 1; ++j) {
+      if (stop && (j & 31) == 31 && stop()) return {};
       if (cur_l >= len_list[j] - 1e-4 && cur_l <= len_list[j + 1] + 1e-4) {
         idx = j;
         break;
@@ -1393,7 +1362,8 @@ void TopologyPRM::shortcutPaths() {
   }
 }
 
-vector<Eigen::Vector3d> TopologyPRM::discretizeLine(Eigen::Vector3d p1, Eigen::Vector3d p2) {
+vector<Eigen::Vector3d> TopologyPRM::discretizeLine(Eigen::Vector3d p1, Eigen::Vector3d p2,
+                                                   const std::function<bool()>& stop) {
   Eigen::Vector3d dir = p2 - p1;
   double len = dir.norm();
   int seg_num = ceil(len / resolution_);
@@ -1403,12 +1373,16 @@ vector<Eigen::Vector3d> TopologyPRM::discretizeLine(Eigen::Vector3d p1, Eigen::V
     return line_pts;
   }
 
-  for (int i = 0; i <= seg_num; ++i) line_pts.push_back(p1 + dir * double(i) / double(seg_num));
+  for (int i = 0; i <= seg_num; ++i) {
+    if (stop && stop()) return {};
+    line_pts.push_back(p1 + dir * double(i) / double(seg_num));
+  }
 
   return line_pts;
 }
 
-vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d>& path) {
+vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d>& path,
+                                                   const std::function<bool()>& stop) {
   vector<Eigen::Vector3d> dis_path, segment;
 
   if (path.size() < 2) {
@@ -1417,7 +1391,9 @@ vector<Eigen::Vector3d> TopologyPRM::discretizePath(const vector<Eigen::Vector3d
   }
 
   for (int i = 0; i < path.size() - 1; ++i) {
-    segment = discretizeLine(path[i], path[i + 1]);
+    if (stop && stop()) return {};
+    segment = discretizeLine(path[i], path[i + 1], stop);
+    if (stop && stop()) return {};
 
     if (segment.size() < 1) continue;
 
@@ -1968,166 +1944,152 @@ bool TopologyPRM::updateGraphManagement(const Eigen::Vector3d& robot_pose) {
          risk_aware_graph_manager_->updateGraphManagement(robot_pose);
 }
 
-// Select the guide path with the legacy risk-aware utility, or with TCBS
-// Keep/Challenger separation when the opt-in switch is enabled.
-vector<Eigen::Vector3d> TopologyPRM::findGuidePath(const Eigen::Vector3d& start_state, vector<Eigen::Vector3d>& path_pts_sprase) {
+void TopologyPRM::setTemporalEvaluator(TemporalEvaluator evaluator, std::size_t max_candidates) {
+  discardPendingGuidePath();
+  risk_aware_path_selector_->setTemporalEvaluator(std::move(evaluator), max_candidates);
+}
+
+void TopologyPRM::discardPendingGuidePath() {
   pending_path_id_ = 0;
   pending_tcbs_decision_ = TCBSPendingDecision::NONE;
-  const bool tcbs_enabled = risk_aware_path_selector_ &&
-      risk_aware_path_selector_->getParameters().enable_tcbs;
+}
+
+const TopoPath* TopologyPRM::findGuide(std::uint64_t id) const {
+  if (!id) return nullptr;
+  for (const auto* container : {&path_container_front_, &path_container_back_}) {
+    for (const auto& route : *container) {
+      if (route.path_id == id) return &route;
+    }
+  }
+  return nullptr;
+}
+
+bool TopologyPRM::currentGuideMatches(std::uint64_t id, const vector<Eigen::Vector3d>& pts,
+                                     const std::function<bool()>& stop) {
+  if (stop && stop()) return false;
+  const auto* route = findGuide(id);
+  if (!route || !route->safty || route->state != TopoPath::VALID ||
+      pts.size() < 2 || route->path.size() != pts.size()) return false;
+  // A map callback can run after scoring but before the next preprocessing
+  // timer. In that interval even a VALID entry can have stale geometry.
+  if (edt_environment_ && edt_environment_->sdf_map_) {
+    const auto changes = edt_environment_->sdf_map_->getMapChangesSince(route->validated_map_revision);
+    if (changes.revision > route->validated_map_revision &&
+        pathIntersectsDirtyRegion(route->path, changes)) {
+      // A dirty bounding box often includes free cells. Check actual
+      // visibility at full resolution before rejecting a usable corridor.
+      Eigen::Vector3d collision;
+      for (size_t i=1;i<route->path.size();++i)
+        if (!lineVisib(route->path[i-1],route->path[i],clearance_,collision,0,0,stop))
+          return false;
+    }
+  }
+  // The scorer receives a direct copy of the stored points, including the
+  // moving start. Resampling or trimming here would hide a changed guide.
+  return std::equal(pts.begin(), pts.end(), route->path.begin(),
+                    [](const Eigen::Vector3d& a, const Eigen::Vector3d& b) {
+                      return a.allFinite() && a == b;
+                    });
+}
+
+vector<Eigen::Vector3d> TopologyPRM::findGuidePath(
+    const Eigen::Vector3d& start_state, vector<Eigen::Vector3d>& path_pts_sprase,
+    const std::function<bool()>& stop) {
+  discardPendingGuidePath();
+  path_pts_sprase.clear();
+  // Preserve an interruption across helpers where an empty segment or a
+  // failed comparison may also describe a valid alternative route.
+  std::function<bool()> cancel;
+  if (stop) {
+    if (stop()) return {};
+    cancel = [&stop, interrupted = false]() mutable {
+      if (!interrupted) interrupted = stop();
+      return interrupted;
+    };
+  }
+  const auto& params = risk_aware_path_selector_->getParameters();
+  const bool temporal = risk_aware_path_selector_->temporalEnabled();
   ++tcbs_statistics_.planning_cycle_count;
-  if(path_container_front_.empty() && path_container_back_.empty()) {
-    ROS_DEBUG_STREAM("[TCBS] mode=" << (tcbs_enabled ? "TCBS" : "BASELINE")
-                     << " cycle=" << tcbs_statistics_.planning_cycle_count
-                     << " decision=FAIL reason=no_candidates");
+
+  std::vector<PathSelectionCandidate> candidates;
+  candidates.reserve(path_container_front_.size() + path_container_back_.size());
+  auto append = [&](vector<TopoPath>& paths) {
+    for (auto& path : paths) {
+      if (cancel && cancel()) return false;
+      if (!path.safty || path.state != TopoPath::VALID || path.path.size() < 2) continue;
+      if (!std::all_of(path.path.begin(), path.path.end(), [&](const Eigen::Vector3d& pt) {
+            return (!cancel || !cancel()) && pt.allFinite();
+          })) {
+        if (cancel && cancel()) return false;
+        continue;
+      }
+      if (cancel && cancel()) return false;
+      updatePathCost(path);
+      if (cancel && cancel()) return false;
+      if (!std::isfinite(path.total_cost) || path.length <= 1e-9) continue;
+
+      PathSelectionCandidate candidate;
+      candidate.path = path.path;
+      candidate.topology_id = path.path_id;
+      candidate.length = path.length;
+      candidate.risk = path.risk;
+      candidate.is_keep = (params.enable_tcbs || temporal) && !last_best_path_.empty() &&
+          sameTopoPath(path.path, last_best_path_, 0.0, true, cancel);
+      if (cancel && cancel()) return false;
+      if (params.reliability_enabled && path_reliability_evaluator_ &&
+          (temporal || !params.enable_tcbs)) {
+        PathCandidate reliability_candidate;
+        reliability_candidate.path_id = static_cast<int>(path.path_id);
+        reliability_candidate.path = path.path;
+        if (cancel && cancel()) return false;
+        candidate.prs_score = path_reliability_evaluator_->evaluate(reliability_candidate).prs_score;
+        if (cancel && cancel()) return false;
+      }
+      candidates.push_back(std::move(candidate));
+    }
+    return true;
+  };
+  if (!append(path_container_front_) || !append(path_container_back_)) return {};
+
+  if (cancel && cancel()) return {};
+  const auto selection = risk_aware_path_selector_->selectGuidePath(
+      candidates, start_state.z(), !last_best_path_.empty());
+  if (cancel && cancel()) return {};
+  if (!selection.success) {
+    ROS_WARN_THROTTLE(1.0, "No feasible guide path within the current candidate budget.");
+    if (guide_path_pub_) publishGuidePath({});
     return {};
   }
-
-  std::vector<TopoPath*> candidates;
-  candidates.reserve(path_container_front_.size() + path_container_back_.size());
-  for (auto& candidate : path_container_front_) candidates.push_back(&candidate);
-  for (auto& candidate : path_container_back_) candidates.push_back(&candidate);
-
-  std::vector<PathSelectionCandidate> selection_candidates;
-  selection_candidates.reserve(candidates.size());
-  const bool reliability_enabled = risk_aware_path_selector_ &&
-      risk_aware_path_selector_->getParameters().reliability_enabled;
-  for (std::size_t index = 0; index < candidates.size(); ++index) {
-    TopoPath* candidate = candidates[index];
-    updatePathCost(*candidate);
-    if (tcbs_enabled) {
-      candidate->tcbs_score = risk_aware_path_selector_->evaluateTCBSScore(
-          candidate->path, candidate->length, candidate->risk);
-      candidate->tcbs_score.feasible = candidate->tcbs_score.feasible &&
-          candidate->safty && candidate->state == TopoPath::VALID;
-      ROS_DEBUG_STREAM("[TCBS] candidate path_id=" << candidate->path_id
-                       << " E=" << candidate->tcbs_score.efficiency
-                       << " R=" << candidate->tcbs_score.risk
-                       << " B=" << candidate->tcbs_score.bottleneck
-                       << " feasible=" << std::boolalpha
-                       << candidate->tcbs_score.feasible);
-    }
-    PathSelectionCandidate selection_candidate;
-    selection_candidate.path = candidate->path;
-    selection_candidate.length = candidate->length;
-    selection_candidate.risk = candidate->risk;
-    if (reliability_enabled && path_reliability_evaluator_) {
-      PathCandidate reliability_candidate;
-      reliability_candidate.path_id = static_cast<int>(index);
-      reliability_candidate.path = candidate->path;
-      selection_candidate.prs_score =
-          path_reliability_evaluator_->evaluate(reliability_candidate).prs_score;
-    }
-    selection_candidates.push_back(std::move(selection_candidate));
+  const auto& best_path = candidates[selection.best_index];
+  vector<Eigen::Vector3d> guide_path = discretizePath(selection.best_path, cancel);
+  if (cancel && cancel()) return {};
+  if (guide_path.size() < 2) {
+    if (guide_path_pub_) publishGuidePath({});
+    return {};
   }
-
-  PathSelectionResult selection;
-  if (risk_aware_path_selector_) {
-    selection = risk_aware_path_selector_->selectBestPath(
-        selection_candidates, start_state(2));
-  }
-  if (!selection.success) {
-    ROS_WARN("RiskAwarePathSelector failed; falling back to the first topological path.");
-    selection.success = true;
-    selection.best_index = 0;
-    selection.best_path = candidates.front()->path;
-  }
-
-  if (tcbs_enabled) {
-    int keep_index = -1;
-    int challenger_index = -1;
-    findBestTCBSCandidates(candidates, keep_index, challenger_index);
-
-    int tcbs_best_index = -1;
-    const bool has_current_topology = !last_best_path_.empty();
-    const double eta_switch =
-        risk_aware_path_selector_->getParameters().eta_switch;
-    const double keep_score = keep_index >= 0
-        ? candidates[keep_index]->tcbs_score.bottleneck
-        : std::numeric_limits<double>::infinity();
-    const double challenger_score = challenger_index >= 0
-        ? candidates[challenger_index]->tcbs_score.bottleneck
-        : std::numeric_limits<double>::infinity();
-    const char* decision = "FAIL";
-    const char* reason = "no_feasible_candidate";
-
-    if (keep_index < 0) {
-      // No feasible Keep (including the first planning cycle): use the best
-      // Challenger immediately, without applying switch hysteresis.
-      tcbs_best_index = challenger_index;
-      if (challenger_index >= 0 && has_current_topology) {
-        ++tcbs_statistics_.invalid_keep_count;
-        pending_tcbs_decision_ = TCBSPendingDecision::FORCE_SWITCH;
-        decision = "FORCE_SWITCH";
-        reason = "keep_invalid";
-      } else if (challenger_index >= 0) {
-        pending_tcbs_decision_ = TCBSPendingDecision::INITIAL;
-        decision = "SWITCH";
-        reason = "no_current_topology";
-      }
-    } else if (challenger_index < 0) {
-      tcbs_best_index = keep_index;
-      pending_tcbs_decision_ = TCBSPendingDecision::KEEP;
-      decision = "KEEP";
-      reason = "no_challenger";
-    } else {
-      const double switch_threshold =
-          (1.0 - eta_switch) * keep_score;
-
-      // A topology switch is allowed only when the Challenger is strictly
-      // better than the eta_switch threshold.
-      if (challenger_score < switch_threshold) {
-        tcbs_best_index = challenger_index;
-        pending_tcbs_decision_ = TCBSPendingDecision::SWITCH;
-        decision = "SWITCH";
-        reason = "margin";
-      } else {
-        tcbs_best_index = keep_index;
-        pending_tcbs_decision_ = TCBSPendingDecision::KEEP;
-        ++tcbs_statistics_.challenger_rejected_by_eta_count;
-        decision = "KEEP";
-        reason = "margin";
-      }
-    }
-
-    ROS_DEBUG_STREAM("[TCBS] cycle="
-                     << tcbs_statistics_.planning_cycle_count
-                     << " keep_B=" << keep_score
-                     << " challenger_B=" << challenger_score
-                     << " eta=" << eta_switch
-                     << " decision=" << decision
-                     << " reason=" << reason);
-
-    if (tcbs_best_index < 0) {
-      ROS_WARN_THROTTLE(1.0, "TCBS found no feasible Keep or Challenger candidate.");
-      return {};
-    }
-
-    selection.best_index = static_cast<std::size_t>(tcbs_best_index);
-    selection.best_path = candidates[selection.best_index]->path;
-    pending_path_id_ = candidates[selection.best_index]->path_id;
-    ROS_DEBUG_STREAM("[TCBS] keep_index=" << keep_index
-                     << " challenger_index=" << challenger_index
-                     << " proposed_path_id="
-                     << candidates[selection.best_index]->path_id);
-  }
-
-  const TopoPath& best_path = *candidates[selection.best_index];
-  vector<Eigen::Vector3d> guide_path = discretizePath(selection.best_path);
-  if (!tcbs_enabled) {
-    // Legacy selection is unchanged; record its proposal so baseline and
-    // TCBS topology statistics both count accepted plans at commit time.
-    pending_path_id_ = best_path.path_id;
-  }
+  if (guide_path_pub_) publishGuidePath(selection.best_path);
+  if (cancel && cancel()) return {};
   path_pts_sprase = selection.best_path;
-  publishGuidePath(selection.best_path);
+  pending_path_id_ = best_path.topology_id;
+  pending_tcbs_decision_ = selection.decision;
 
-  if (tcbs_enabled) {
-    ROS_DEBUG_STREAM("[TCBS] proposed path_id=" << best_path.path_id
-                     << " E=" << best_path.tcbs_score.efficiency
-                     << " R=" << best_path.tcbs_score.risk
-                     << " B=" << best_path.tcbs_score.bottleneck);
-  } else {
+  if (params.enable_tcbs) {
+    if (selection.decision == TCBSPendingDecision::FORCE_SWITCH)
+      ++tcbs_statistics_.invalid_keep_count;
+    if (selection.decision == TCBSPendingDecision::KEEP && std::isfinite(selection.challenger_cost))
+      ++tcbs_statistics_.challenger_rejected_by_eta_count;
+    ROS_DEBUG_STREAM("[TCBS] cycle=" << tcbs_statistics_.planning_cycle_count
+                     << " keep_cost=" << selection.keep_cost
+                     << " challenger_cost=" << selection.challenger_cost
+                     << " eta=" << params.eta_switch
+                     << " decision=" << selection.switch_decision
+                     << " proposed_path_id=" << pending_path_id_);
+  }
+  if (temporal) {
+    ROS_DEBUG_STREAM("[Temporal] proposed path_id=" << pending_path_id_
+                     << " cost_s=" << selection.cost
+                     << " extra_s=" << selection.temporal_cost);
+  } else if (!params.enable_tcbs) {
     ROS_INFO_STREAM("[RiskPathSelector] best_path {length: " << best_path.length
                     << ", risk: " << best_path.risk
                     << ", cost: " << selection.cost
@@ -2155,43 +2117,48 @@ void TopologyPRM::commitGuidePath(
 }
 
 bool TopologyPRM::tryCommitGuidePath(
-    const vector<Eigen::Vector3d>& accepted_path) {
+    const vector<Eigen::Vector3d>& accepted_path, const std::function<bool()>& stop,
+    const std::function<bool()>& authorize) {
+  // A failed visibility test can normally mean a topology change. Latch a
+  // cancellation so it can never be interpreted as permission to switch.
+  bool interrupted = false;
+  std::function<bool()> cancel;
+  if (stop) {
+    if (stop()) return false;
+    cancel = [&] {
+      if (!interrupted) interrupted = stop();
+      return interrupted;
+    };
+  }
   const bool tcbs_enabled = risk_aware_path_selector_ &&
       risk_aware_path_selector_->getParameters().enable_tcbs;
-  if (!tcbs_enabled && pending_path_id_ == 0) return true;
-  if (pending_path_id_ == 0 || accepted_path.empty()) {
-    return false;
-  }
+  if (accepted_path.empty()) return false;
+  if (pending_path_id_ == 0)
+    return !tcbs_enabled && !risk_aware_path_selector_->temporalEnabled();
 
   // Candidate comparison only creates a proposal. Commit current topology
   // after the downstream planner has accepted its resulting trajectory.
-  const TopoPath* selected_path = nullptr;
-  auto find_pending_path = [&](const vector<TopoPath>& container) {
-    auto iter = std::find_if(container.begin(), container.end(),
-                             [&](const TopoPath& path) {
-                               return path.path_id == pending_path_id_;
-                             });
-    return iter == container.end() ? nullptr : &(*iter);
-  };
-  selected_path = find_pending_path(path_container_front_);
-  if (!selected_path) selected_path = find_pending_path(path_container_back_);
+  const TopoPath* selected_path = findGuide(pending_path_id_);
   if (!selected_path) {
+    if (cancel) return false;
     ROS_WARN_THROTTLE(
         1.0, "TCBS accepted path is no longer in the topology container; "
              "keeping the previously committed topology.");
-    pending_path_id_ = 0;
-    pending_tcbs_decision_ = TCBSPendingDecision::NONE;
-    return !tcbs_enabled;
+    discardPendingGuidePath();
+    return false;
   }
 
   const auto& guide = selected_path->path;
+  if (cancel && (!selected_path->safty || selected_path->state != TopoPath::VALID ||
+                 guide.size() < 2 || cancel())) return false;
   if (!tcbs_enabled) {
     const bool had_current_topology = !last_best_path_.empty();
     const bool topology_changed = had_current_topology &&
-        !sameTopoPath(guide, last_best_path_, 0.0, true);
+        !sameTopoPath(guide, last_best_path_, 0.0, true, cancel);
     const bool topology_reversed = topology_changed &&
         !previous_committed_topology_.empty() &&
-        sameTopoPath(guide, previous_committed_topology_, 0.0, true);
+        sameTopoPath(guide, previous_committed_topology_, 0.0, true, cancel);
+    if ((cancel && cancel()) || (authorize && !authorize())) return false;
     if (had_current_topology) {
       if (topology_changed) {
         ++tcbs_statistics_.topology_switch_count;
@@ -2226,6 +2193,7 @@ bool TopologyPRM::tryCommitGuidePath(
   size_t nearest_segment = 0;
   Eigen::Vector3d projected_point = guide.front();
   for (size_t i = 0; i + 1 < guide.size(); ++i) {
+    if (cancel && cancel()) return false;
     const Eigen::Vector2d segment =
         (guide[i + 1] - guide[i]).head<2>();
     const double length_sq = segment.squaredNorm();
@@ -2248,7 +2216,8 @@ bool TopologyPRM::tryCommitGuidePath(
 
   // The guide only biases Hybrid A*. Commit its topology only after the
   // accepted trajectory has passed the existing homotopy comparison.
-  if (!sameTopoPath(accepted_path, guide_prefix, 0.0, true)) {
+  if (!sameTopoPath(accepted_path, guide_prefix, 0.0, true, cancel)) {
+    if (interrupted) return false;
     ROS_WARN_THROTTLE(
         1.0, "TCBS final trajectory differs from the proposed topology; "
              "rejecting the pending guide path.");
@@ -2257,15 +2226,16 @@ bool TopologyPRM::tryCommitGuidePath(
 
   const bool had_current_topology = !last_best_path_.empty();
   const bool topology_changed = had_current_topology &&
-      !sameTopoPath(guide, last_best_path_, 0.0, true);
+      !sameTopoPath(guide, last_best_path_, 0.0, true, cancel);
   const bool topology_reversed = topology_changed &&
       !previous_committed_topology_.empty() &&
-      sameTopoPath(guide, previous_committed_topology_, 0.0, true);
+      sameTopoPath(guide, previous_committed_topology_, 0.0, true, cancel);
   const bool challenger_accepted =
       pending_tcbs_decision_ == TCBSPendingDecision::INITIAL ||
       pending_tcbs_decision_ == TCBSPendingDecision::SWITCH ||
       pending_tcbs_decision_ == TCBSPendingDecision::FORCE_SWITCH;
 
+  if ((cancel && cancel()) || (authorize && !authorize())) return false;
   if (had_current_topology) {
     if (topology_changed) {
       ++tcbs_statistics_.topology_switch_count;
@@ -2315,6 +2285,12 @@ bool TopologyPRM::tryCommitGuidePath(
 }
 
 bool TopologyPRM::rejectPendingGuidePath() {
+  if (risk_aware_path_selector_->temporalEnabled()) {
+    // The current time window failed. Keep the static path for later frames.
+    const bool excluded = risk_aware_path_selector_->excludeTemporalCandidate(pending_path_id_);
+    discardPendingGuidePath();
+    return excluded;
+  }
   if (!risk_aware_path_selector_ ||
       !risk_aware_path_selector_->getParameters().enable_tcbs ||
       pending_path_id_ == 0) {
@@ -2326,7 +2302,6 @@ bool TopologyPRM::rejectPendingGuidePath() {
       if (path.path_id != pending_path_id_) continue;
       path.safty = false;
       path.state = TopoPath::INVALID;
-      path.tcbs_score.feasible = false;
       path.selected = false;
       return true;
     }
@@ -2916,8 +2891,8 @@ void TopologyPRM::resetPathContainer()
 {
   last_best_path_.resize(0);
   previous_committed_topology_.clear();
-  pending_path_id_ = 0;
-  pending_tcbs_decision_ = TCBSPendingDecision::NONE;
+  discardPendingGuidePath();
+  risk_aware_path_selector_->beginCycle();
   path_container_back_.resize(0);
   path_container_front_.resize(0);
   ROS_WARN("Reset Path Container because goal or start changed too much!");

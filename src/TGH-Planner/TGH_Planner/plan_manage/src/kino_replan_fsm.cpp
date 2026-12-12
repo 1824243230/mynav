@@ -1,3 +1,4 @@
+#include <std_msgs/Bool.h>
 /**
 * This file is part of Fast-Planner.
 *
@@ -25,6 +26,7 @@
 
 
 #include <plan_manage/kino_replan_fsm.h>
+#include "passage.hpp"
 #include <stdexcept>
 
 namespace fast_planner {
@@ -71,6 +73,12 @@ void KinoReplanFSM::init(ros::NodeHandle& nh) {
   planner_manager_.reset(new FastPlannerManager);
   planner_manager_->initPlanModules(nh);
   visualization_.reset(new PlanningVisualization(nh));
+  nh.param("fsm/arrival_radius",arrival_radius_,0.35);
+  nh.param("fsm/arrival_speed",arrival_speed_,0.05);
+  nh.param("fsm/arrival_dwell",arrival_dwell_,1.0);
+  if (planner_manager_->traffic_.enabled()) {
+    hold_pub_=nh.advertise<std_msgs::Bool>("/planning/dynamic_hold",1,true);
+  }
 
   /* callback */
   exec_timer_   = nh.createTimer(ros::Duration(use_kino_replan_ ? 0.01 : 0.1), &KinoReplanFSM::execFSMCallback, this);
@@ -123,9 +131,33 @@ void KinoReplanFSM::waypointCallback(const nav_msgs::PathConstPtr& msg) {
   visualization_->drawGoal(end_pt_, 0.3, Eigen::Vector4d(1, 0, 0, 1.0));
   end_vel_.setZero();
   have_target_ = true;
+  ++goal_generation_;
   trigger_ = true;
+  parked_=false;
+  next_guard_=0.;
+  stable_time_=-1.;
+  retry_time_=0.;
+  retry_local_=false;
 
   planner_manager_->resetTopoPathContainer();
+  if (rolling_.retryPending() && !rolling_.pending) {
+    rolling_.brake([&] {cancelBrakeWatch();setHold(true);});
+    changeFSMExecState(GEN_NEW_TRAJ,"TRIG");
+    return;
+  }
+  if (clearing_) return;  // Finish the validated exit, then plan to the latest goal.
+  auto& traffic=planner_manager_->traffic_;
+  if (traffic.adaptive() && exec_state_==EXEC_TRAJ && have_odom_ && !holding_) {
+    const Eigen::Vector2d to_goal=(end_pt_-odom_pos_).head<2>();
+    // A moving U-turn can sweep far beyond the corridor. If we can
+    // safely stop, start a reversal from rest at that verified location.
+    if (to_goal.dot(odom_vel_.head<2>()) < -0.8*to_goal.norm()*odom_vel_.head<2>().norm()
+        && traffic.refresh() && traffic.waitClear()) {
+      setHold(true);
+      changeFSMExecState(GEN_NEW_TRAJ,"REVERSE_GOAL");
+      return;
+    }
+  }
   if (exec_state_ == WAIT_TARGET)
     changeFSMExecState(GEN_NEW_TRAJ, "TRIG");//TRIG是指指定了终点
   else if (exec_state_ == EXEC_TRAJ)
@@ -146,10 +178,23 @@ void KinoReplanFSM::odometryCallback(const nav_msgs::OdometryConstPtr& msg) {
   odom_orient_.y() = msg->pose.pose.orientation.y;
   odom_orient_.z() = msg->pose.pose.orientation.z;
 
-  have_odom_ = true;
+  odom_stamp_=msg->header.stamp.toSec();
+  odom_yaw_rate_=msg->twist.twist.angular.z;
+  have_odom_=odom_pos_.allFinite() && odom_vel_.allFinite() &&
+             std::isfinite(odom_yaw_rate_) && odom_orient_.coeffs().allFinite() &&
+             odom_orient_.norm()>1e-6;
 }
 
 void KinoReplanFSM::changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call) {
+  if (new_state==REPLAN_TRAJ) {
+    replan_cause_=pos_call;
+    // A map invalidation must not enter an unmonitored synchronous solve
+    // while the previous trajectory's retry watchdog is still active.
+    if (rolling_.interruptsRetry(pos_call)) {
+      finishUpdate(false);
+      return;
+    }
+  }
   string state_str[6] = { "INIT", "WAIT_TARGET", "GEN_NEW_TRAJ", "REPLAN_TRAJ", "EXEC_TRAJ", "REPLAN_NEW" };
   int    pre_s        = int(exec_state_);
   exec_state_         = new_state;
@@ -162,6 +207,96 @@ void KinoReplanFSM::printFSMExecState() {
   cout << "[FSM]: state: " + state_str[int(exec_state_)] << endl;
 }
 
+void KinoReplanFSM::setHold(bool hold) {
+  if (hold && rolling_.retryPending() && !rolling_.pending)
+    rolling_.brake([&] {cancelBrakeWatch();});
+  if (!planner_manager_->traffic_.enabled() || holding_==hold) return;
+  holding_=hold;
+  std_msgs::Bool msg;
+  msg.data=hold;
+  hold_pub_.publish(msg);
+  issued_=ros::Time::now().toSec();
+  ROS_INFO("[Traffic] %s",hold?"brake and hold":"release on fresh trajectory");
+}
+
+void KinoReplanFSM::recordUpdate(const char* action) const {
+  ROS_INFO("[Rolling] %s deadline=%.9f issued=%.9f wall_ms=%.3f cause=%s reason=%s",
+           action,rolling_.deadline,issued_,1000.*(RollingUpdate::wall()-rolling_.wall_start),
+           replan_cause_.c_str(),planner_manager_->traffic_.reason().c_str());
+}
+
+bool KinoReplanFSM::cancelBrakeWatch() {
+  const double stamp=brake_watch_.disarm();
+  if (stamp<0.) return true;
+  if (!holding_) issued_=stamp;
+  holding_=true;
+  ROS_WARN("[Traffic] brake and hold (deadline)");
+  return false;
+}
+
+void KinoReplanFSM::finishUpdate(bool fresh) {
+  auto& manager=*planner_manager_;
+  auto& traffic=manager.traffic_;
+  auto& active=manager.local_data_;
+  const double now=ros::Time::now().toSec();
+  const auto permitted=[&](double reserve) {
+    return rolling_.permits(ros::Time::now().toSec(),RollingUpdate::wall(),reserve);
+  };
+  bool valid=fresh && !brake_watch_.fired() && have_target_ && exec_state_==REPLAN_TRAJ &&
+      traffic.allowUpdate(holding_,clearing_,parked_) &&
+      rolling_.current(goal_generation_,active.traj_id_) && permitted(.009);
+  if (valid) {
+    const auto event=traffic.inspect(active,now-active.start_time_.toSec());
+    valid=event!="YIELD" && event!="STALE" && event!="EXPIRED" &&
+          event!="STATIC" && event!="DEVIATION" && event!="INFEASIBLE";
+  }
+  if (valid && manager.candidate_plan_.planning_success) {
+    if (rolling_.submit(goal_generation_,active.traj_id_,ros::Time::now().toSec(),
+                        RollingUpdate::wall(),true,[&] {
+                          return manager.commitRolling([&] {
+                            return cancelBrakeWatch() && permitted(.003);
+                          });
+                        })) {
+      manager.discardRolling();
+      last_plan_time_=0.;
+      last_check_=ros::Time::now().toSec();
+      publishPlan(update_begin_);
+      recordUpdate("commit");
+      changeFSMExecState(EXEC_TRAJ,"ROLLING");
+      drawPlan();
+      return;
+    }
+  } else if (valid && permitted(.012) &&
+             rolling_.fullBudget() &&
+             rolling_.canContinue(goal_generation_,active.traj_id_,now,traffic.cfg.recheck,
+                                  traffic.brakeTime()) &&
+             (!manager.graphManagementEnabled() || !manager.updateGraphManagement(odom_pos_)) &&
+             manager.committedRoutePresent() && traffic.recertify(active) &&
+             cancelBrakeWatch() && permitted(.002)) {
+    manager.discardRolling();
+    issued_=ros::Time::now().toSec();
+    rolling_.resume(rolling_.began,traffic.cfg.recheck);
+    recordUpdate("continue");
+    // The main queue may also stall *between* the two decisions. Keep the
+    // original ROS and steady start times until the retry takes ownership.
+    rolling_.deadline=rolling_.retryCutoff();
+    brake_watch_.arm(rolling_,[] {return ros::Time::now().toSec();},[pub=hold_pub_] {
+      std_msgs::Bool hold;
+      hold.data=true;
+      pub.publish(hold);
+    });
+    changeFSMExecState(EXEC_TRAJ,"RECERTIFIED");
+    return;
+  }
+  cancelBrakeWatch();
+  rolling_.brake([&] {setHold(true);});
+  recordUpdate("hold");
+  manager.discardRolling();
+  retry_local_=false;
+  retry_time_=ros::Time::now().toSec()+traffic.cfg.retry;
+  changeFSMExecState(GEN_NEW_TRAJ,"RETRY");
+}
+
 void KinoReplanFSM::execFSMCallback(const ros::TimerEvent& e) {
   static int fsm_num = 0;
   fsm_num++;
@@ -172,6 +307,110 @@ void KinoReplanFSM::execFSMCallback(const ros::TimerEvent& e) {
     fsm_num = 0;
   }
 
+  auto& traffic=planner_manager_->traffic_;
+  const double now=ros::Time::now().toSec();
+  const bool measured=have_odom_ && now-odom_stamp_>=-0.02 && now-odom_stamp_<0.30;
+  if (rolling_.pending) {
+    finishUpdate(measured && traffic.refresh());
+    return;
+  }
+  if (rolling_.retryPending() && brake_watch_.fired()) {
+    finishUpdate(false);
+    return;
+  }
+  // Monitor the location, not the route generation. A new goal, an expired
+  // spline or a pending global retry must not turn off crossing protection.
+  if (use_kino_replan_ && traffic.enabled() && (have_target_ || parked_ || clearing_)) {
+    if (!measured || !traffic.refresh()) {
+      clearing_=false;
+      setHold(true);
+      retry_local_=false;
+      stable_time_=-1.;
+      if (have_target_ && exec_state_!=GEN_NEW_TRAJ)
+        changeFSMExecState(GEN_NEW_TRAJ,"TRAFFIC_STALE");
+      retry_time_=now+traffic.cfg.retry;
+      return;
+    }
+    if (clearing_) {
+      auto& plan=planner_manager_->local_data_;
+      const double elapsed=now-plan.start_time_.toSec();
+      if (elapsed>=0. && elapsed<plan.duration_ && (now<next_exit_check_ ||
+          traffic.exitSafe(plan,elapsed))) {
+        if (now>=next_exit_check_) next_exit_check_=now+0.08;
+        return;
+      }
+      clearing_=false;
+      setHold(true);
+      next_guard_=0.;
+      retry_time_=now+traffic.cfg.retry;
+      changeFSMExecState(have_target_?GEN_NEW_TRAJ:WAIT_TARGET,"END_CLEARANCE");
+      return;
+    }
+    if (traffic.adaptive() && holding_ && now>=next_guard_ &&
+        odom_vel_.head<2>().norm()<=0.05 && (have_target_ || !traffic.waitClear())) {
+      next_guard_=now+0.05;
+      const auto begin=ros::WallTime::now();
+      if (traffic.clearCrossing(planner_manager_->local_data_,end_pt_.head<2>(),parked_)) {
+        clearing_=true;
+        next_exit_check_=now+0.08;
+        stable_time_=-1.;
+        retry_local_=false;
+        publishPlan(begin);
+        return;
+      }
+    }
+    if (!have_target_) return;
+  }
+  if (use_kino_replan_ && have_target_) {
+    // Only fresh odometry can finish a goal. The vehicle may have waited
+    // while the reference clock advanced past the end of its B-spline.
+    if (measured && (odom_pos_-end_pt_).head<2>().norm()<=arrival_radius_ &&
+        odom_vel_.head<2>().norm()<=arrival_speed_ && std::abs(odom_yaw_rate_)<=0.1) {
+      if (stable_time_<0 || stable_time_>odom_stamp_) {
+        stable_time_=odom_stamp_;
+        setHold(true);
+      }
+      if (odom_stamp_-stable_time_>=arrival_dwell_ &&
+          (!traffic.adaptive() || traffic.waitClear())) {
+        parked_=traffic.watchParked();
+        have_target_=false;
+        changeFSMExecState(WAIT_TARGET,"ODOM_ARRIVED");
+      }
+      return;
+    }
+    if (stable_time_>=0 && holding_) changeFSMExecState(GEN_NEW_TRAJ,"LEFT_GOAL");
+    stable_time_=-1.;
+    if (traffic.enabled()) {
+      if (!holding_ && exec_state_==EXEC_TRAJ && measured &&
+          traffic.canFinishAt(end_pt_.head<2>(),arrival_radius_)) {
+        setHold(true);
+        retry_time_=now+traffic.cfg.retry;
+        retry_local_=false;
+        changeFSMExecState(GEN_NEW_TRAJ,"GOAL_BRAKE");
+        return;
+      }
+      if (!RollingUpdate::retryReady(now,retry_time_,holding_,
+                                     odom_vel_.head<2>().norm(),arrival_speed_)) return;
+      // Do not immediately drive back onto a crossing we have just cleared.
+      if (traffic.adaptive() && holding_ && traffic.waitClear() &&
+          (end_pt_-odom_pos_).head<2>().norm()<2.0 &&
+          traffic.occupiedSoon(end_pt_.head<2>(),3.0)) {
+        retry_time_=now+traffic.cfg.retry;
+        return;
+      }
+    } else if (now<retry_time_) return;
+  }
+  auto failed=[&]() {
+    if (traffic.enabled()) {
+      if (!traffic.waitClear())
+        ROS_WARN_THROTTLE(0.5,"[Traffic] no verified stopping tail, emergency fallback");
+      setHold(true);
+    }
+    retry_local_=false;
+    retry_time_=RollingUpdate::retryAfterFailure(now,ros::Time::now().toSec(),
+        traffic.enabled()?traffic.cfg.retry:0.2,traffic.adaptive());
+    if (exec_state_!=GEN_NEW_TRAJ) changeFSMExecState(GEN_NEW_TRAJ,"RETRY");
+  };
   switch (exec_state_) {
     case INIT: {
       if (!have_odom_) {
@@ -207,9 +446,7 @@ void KinoReplanFSM::execFSMCallback(const ros::TimerEvent& e) {
         last_plan_time_ = 0.0;
         changeFSMExecState(EXEC_TRAJ, "FSM");
       } else {
-        // have_target_ = false;
-        // changeFSMExecState(WAIT_TARGET, "FSM");
-        changeFSMExecState(GEN_NEW_TRAJ, "FSM");
+        failed();
       }
       break;
     }
@@ -231,50 +468,59 @@ void KinoReplanFSM::execFSMCallback(const ros::TimerEvent& e) {
         return;
       }
       
-      Eigen::Vector3d pos = info->position_traj_.evaluateDeBoorT(t_cur);
-
-      if (planner_manager_->graphManagementEnabled()) {
-        // 持久图模式由当前执行路径失效/风险显著恶化触发重规划。
-        // 局部轨迹快结束且还未到目标时，也必须生成下一段轨迹。
-        if (t_cur > info->duration_ - 0.3) {
-          if ((end_pt_ - odom_pos_).norm() < no_replan_thresh_) {
-            have_target_ = false;
-            changeFSMExecState(WAIT_TARGET, "FSM");
-          } else {
-            changeFSMExecState(REPLAN_TRAJ, "TRG_HORIZON");
-          }
+      const double remaining=info->duration_-t_cur;
+      const double goal_error=(end_pt_-odom_pos_).head<2>().norm();
+      if (remaining<1e-2) {
+        if (goal_error<=arrival_radius_) {
+          setHold(true);
           return;
         }
-        if (planner_manager_->updateGraphManagement(odom_pos_)) {
-          changeFSMExecState(REPLAN_TRAJ, "TRG_INVALID");
+        changeFSMExecState(REPLAN_TRAJ,"UNFINISHED");
+        return;
+      }
+      const bool due=rolling_.retryDue(now);
+      if (traffic.adaptive() && (due || now-last_check_>=traffic.cfg.recheck)) {
+        last_check_=now;
+        const auto reason=traffic.inspect(*info,t_cur);
+        if (reason=="YIELD" || reason=="STALE") {
+          setHold(true);
+          retry_local_=false;
+          retry_time_=now+traffic.cfg.retry;
+          changeFSMExecState(GEN_NEW_TRAJ,reason);
+          return;
         }
-        return;
+        if (rolling_.retryPending() && !reason.empty() && reason!="APPROACH") {
+          finishUpdate(false);
+          return;
+        }
+        if (due || !reason.empty()) {
+          // At most one local stretch per newly optimized trajectory.
+          retry_local_=last_plan_time_==0. && (reason=="WINDOW" || reason=="RESERVE");
+          changeFSMExecState(REPLAN_TRAJ,due?"CONTINUE":reason);
+          return;
+        }
+        // A validated transit may have no long-term refuge in the middle
+        // of a crossing. Never start optional work that might stop us there.
+        if (!traffic.waitClear() && rolling_.valid_until>now+traffic.cfg.recheck+.12)
+          return;
       }
-
-      /* && (end_pt_ - pos).norm() < 0.5 */
-      if (t_cur > info->duration_ - 1e-2) {
-        have_target_ = false;
-        changeFSMExecState(WAIT_TARGET, "FSM");
-        return;
-
-      } else if ((end_pt_ - pos).norm() < no_replan_thresh_) {
-        // cout << "near end" << endl;
-        return;
-
-      } 
-      else if((t_cur - last_plan_time_ > 0.8))
-      {
-        last_plan_time_ = t_cur;
-        changeFSMExecState(REPLAN_TRAJ, "FSM");//周期性地在进行重规划
+      if (planner_manager_->graphManagementEnabled()) {
+        if (planner_manager_->updateGraphManagement(odom_pos_))
+          changeFSMExecState(REPLAN_TRAJ,"TRG_INVALID");
+        else if (remaining<0.3 && goal_error>no_replan_thresh_)
+          changeFSMExecState(REPLAN_TRAJ,"TRG_HORIZON");
+        if (exec_state_==GEN_NEW_TRAJ) return;
+        if (!traffic.enabled()) return;
       }
-      else if ((info->start_pos_ - pos).norm() < replan_thresh_) {
-        // cout << "----------near start------------" << endl;
-        return;
-
-      } else {
-        // cout << "-----------:" << (info->start_pos_ - pos).norm() << ", check?-----------------" << std::endl; 
-        last_plan_time_ = t_cur;
-        changeFSMExecState(REPLAN_TRAJ, "FSM");//周期性地在进行重规划
+      // Never execute beyond the checked horizon, including near a goal.
+      const double interval=traffic.adaptive()?std::min(1.2,0.5*traffic.cfg.horizon):0.8;
+      if ((traffic.enabled() && remaining>0.3 && goal_error>arrival_radius_ &&
+           (remaining>traffic.cfg.horizon-interval || goal_error>no_replan_thresh_) &&
+           t_cur-last_plan_time_>=interval && (!traffic.adaptive() ||
+              rolling_.valid_until<=now+traffic.cfg.recheck+.12 || traffic.waitClear())) ||
+          (!traffic.enabled() && goal_error>no_replan_thresh_ &&
+           (t_cur>=interval || (info->start_pos_-odom_pos_).head<2>().norm()>=replan_thresh_))) {
+        changeFSMExecState(REPLAN_TRAJ,"HORIZON");
       }
       break;
     }
@@ -288,7 +534,9 @@ void KinoReplanFSM::execFSMCallback(const ros::TimerEvent& e) {
       {
         start_pt_  = odom_pos_;
         start_vel_ = odom_vel_;
-        if(use_kino_replan_) start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
+        if (traffic.enabled())
+          start_acc_ = traffic.acceleration()*odom_orient_.toRotationMatrix().col(0);
+        else if(use_kino_replan_) start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
         else start_acc_ = Eigen::Vector3d::Zero();
 
         Eigen::Vector3d rot_x = odom_orient_.toRotationMatrix().block(0, 0, 3, 1);
@@ -309,14 +557,52 @@ void KinoReplanFSM::execFSMCallback(const ros::TimerEvent& e) {
 
 
       std_msgs::Empty replan_msg;
-      replan_pub_.publish(replan_msg);
+      if (!traffic.enabled()) replan_pub_.publish(replan_msg);
 
-      bool success = callKinodynamicReplan();
-      if (success) {
-        last_plan_time_ = 0.0;
+      if (traffic.allowUpdate(holding_,clearing_,parked_) &&
+          RollingUpdate::monitored(replan_cause_) && rolling_.valid_until>0.) {
+        update_begin_=ros::WallTime::now();
+        const double steady=RollingUpdate::wall();
+        const double allowance=std::min(rolling_.valid_until,traffic.freshUntil())-now;
+        rolling_.start(goal_generation_,info->traj_id_,now,steady,allowance);
+        const auto clock=[] {return ros::Time::now().toSec();};
+        const auto hold=[pub=hold_pub_] {
+          std_msgs::Bool msg;
+          msg.data=true;
+          pub.publish(msg);
+        };
+        // Reject insufficient input lifetime before touching the map. Even
+        // the first clearance query can stall. Until the braking prefix is
+        // known, give the probe less than one controller period.
+        if (!cancelBrakeWatch() ||
+            !rolling_.assess(clock(),RollingUpdate::wall(),[&] {
+              brake_watch_.arm(rolling_,clock,hold,.8*traffic.controlPeriod());
+              traffic.cfg.should_stop=[&] {return brake_watch_.fired();};
+              const double prefix=traffic.brakeBudget(*info);
+              traffic.cfg.should_stop={};
+              if (brake_watch_.fired())
+                ROS_WARN("[Rolling] brake assessment interrupted, no additional prefix authorized");
+              return prefix;
+            }) || !cancelBrakeWatch()) {
+          finishUpdate(false);
+          return;
+        }
+        if (rolling_.permits(ros::Time::now().toSec(),RollingUpdate::wall(),.033))
+          brake_watch_.arm(rolling_,clock,hold);
+        // The same cutoff applies before starting, during search and while
+        // yielding to queued goal, odometry and map callbacks.
+        rolling_.dispatch([] {return ros::Time::now().toSec();},
+            [] {return RollingUpdate::wall();},[&](auto stop) {
+              traffic.cfg.should_stop=stop;
+              retry_local_=false;
+              callKinodynamicReplan();
+            },[&] {finishUpdate(false);});
+        return;
+      }
+      if (callKinodynamicReplan()) {
         changeFSMExecState(EXEC_TRAJ, "FSM");
       } else {
-        changeFSMExecState(GEN_NEW_TRAJ, "FSM");
+        failed();
       }
       break;
     }
@@ -343,6 +629,10 @@ void KinoReplanFSM::odomRecordCallback(const ros::TimerEvent& e)
 
 void KinoReplanFSM::TopoContainerUpdate(const ros::TimerEvent& e)
 {
+  // Defer the 10 Hz guide re-sampling while a candidate is in flight.
+  // Map and safety callbacks still run. Both the raw guide and the spline
+  // are checked on the newest map before replacing the committed plan.
+  if (rolling_.pending) return;
   // ROS_WARN("Update TopoPath Container!");
   planner_manager_->topoUpdate(start_change_);
   start_change_.resize(0);
@@ -350,6 +640,9 @@ void KinoReplanFSM::TopoContainerUpdate(const ros::TimerEvent& e)
 
 //当前的轨迹和新观察到的障碍物碰撞了
 void KinoReplanFSM::checkCollisionCallback(const ros::TimerEvent& e) {
+  // The temporary exit has its own local map + traffic recheck. A blocked
+  // navigation goal must not stop the car halfway out of a crossing.
+  if (clearing_) return;
   LocalTrajData* info = &planner_manager_->local_data_;
 
   if (have_target_) {
@@ -368,6 +661,15 @@ void KinoReplanFSM::checkCollisionCallback(const ros::TimerEvent& e) {
 
     //当前的end_pt_！发生了碰撞，那么就在终点附近重新找一个最好的无碰撞的end_pt_
     if (dist <= 0.3) {
+      if (planner_manager_->traffic_.enabled()) {
+        // Preserve the requested goal. Never report success at a substitute.
+        setHold(true);
+        retry_local_=false;
+        retry_time_=ros::Time::now().toSec()+planner_manager_->traffic_.cfg.retry;
+        if (exec_state_!=GEN_NEW_TRAJ)
+          changeFSMExecState(GEN_NEW_TRAJ,"BLOCKED_GOAL");
+        return;
+      }
       /* try to find a max distance goal around */
       bool            new_goal = false;
       const double    dr = 0.5, dtheta = 30, dz = 0.3;
@@ -437,11 +739,68 @@ void KinoReplanFSM::checkCollisionCallback(const ros::TimerEvent& e) {
   }
 }
 
+void KinoReplanFSM::publishPlan(const ros::WallTime& replanning_begin) {
+    auto& traffic=planner_manager_->traffic_;
+    auto info=&planner_manager_->local_data_;
+    plan_manage::Bspline bspline;
+    bspline.order      = 3;
+    bspline.start_time = info->start_time_;
+    bspline.traj_id    = info->traj_id_;
+
+    Eigen::MatrixXd pos_pts = info->position_traj_.getControlPoint();
+
+    for (int i = 0; i < pos_pts.rows(); ++i) {
+      geometry_msgs::Point pt;
+      pt.x = pos_pts(i, 0);
+      pt.y = pos_pts(i, 1);
+      pt.z = pos_pts(i, 2);
+      bspline.pos_pts.push_back(pt);
+    }
+
+    Eigen::VectorXd knots = info->position_traj_.getKnot();
+    for (int i = 0; i < knots.rows(); ++i) {
+      bspline.knots.push_back(knots(i));
+    }
+
+    Eigen::MatrixXd yaw_pts = info->yaw_traj_.getControlPoint();
+    for (int i = 0; i < yaw_pts.rows(); ++i) {
+      double yaw = yaw_pts(i, 0);
+      bspline.yaw_pts.push_back(yaw);
+    }
+    bspline.yaw_dt = info->yaw_traj_.getInterval();
+    // std::cout << "position crt_pt size: " << bspline.pos_pts.size() << ", yaw crt_pt size: " << yaw_pts.rows() << std::endl;
+    bspline_pub_.publish(bspline);
+    issued_=ros::Time::now().toSec();
+    if (traffic.adaptive())
+      rolling_.committed(goal_generation_,info->traj_id_,
+                         std::min(info->start_time_.toSec()+info->duration_,
+                                  traffic.observationTime()+traffic.cfg.horizon));
+    if (traffic.enabled()) {
+      traffic.report(*info,(ros::WallTime::now()-replanning_begin).toSec()*1000.);
+      if (traffic.adaptive()) planner_manager_->reportSwitches();
+      setHold(false);
+    }
+    ROS_WARN("Pub New Traj!!");
+}
+
 bool KinoReplanFSM::callKinodynamicReplan() {
 
+  auto& traffic=planner_manager_->traffic_;
   const ros::WallTime replanning_begin = ros::WallTime::now();
 
-  planner_manager_->TopoPathReplan(start_pt_, end_pt_, start_yaw_, start_change_);
+  const bool repaired=retry_local_ && !holding_ && planner_manager_->repairTiming(
+      (ros::Time::now()-planner_manager_->local_data_.start_time_).toSec());
+  retry_local_=false;
+  if (!repaired) {
+    planner_manager_->TopoPathReplan(start_pt_, end_pt_, start_yaw_, start_change_);
+    if (planner_manager_->plan_data_.topo_guide_path_.empty()) {
+      if (traffic.adaptive())
+        ROS_INFO("[Traffic] failed=guide wall_ms=%.3f",
+                 (ros::WallTime::now()-replanning_begin).toSec()*1000.);
+      return false;
+    }
+  }
+
   if (!use_kino_replan_)
   {
     auto plan_data = &planner_manager_->plan_data_;
@@ -475,57 +834,44 @@ bool KinoReplanFSM::callKinodynamicReplan() {
   }
 
 
-  bool plan_success = planner_manager_->kinodynamicReplan(
-      start_pt_, start_vel_, start_acc_, end_pt_, end_vel_, start_yaw_, end_yaw_, start_change_);
-  while (!plan_success && planner_manager_->rejectPendingTopoPath() &&
+  const auto plan_route=[&] {
+    return spacetime::tryTurn([&](bool* changed) {
+      return planner_manager_->kinodynamicReplan(start_pt_, start_vel_, start_acc_,
+          end_pt_, end_vel_, start_yaw_, end_yaw_, start_change_,changed);
+    },[&] {return traffic.canRetryTurn(start_pt_.head<2>());});
+  };
+  bool plan_success = repaired || plan_route();
+  while (!plan_success && (!traffic.cfg.should_stop || !traffic.cfg.should_stop()) &&
+         planner_manager_->rejectPendingTopoPath() &&
          planner_manager_->selectNextTopoGuidePath(start_pt_, start_yaw_)) {
     // Retry another feasible TCBS candidate from this cycle. Each failed
     // proposal is excluded, so the loop terminates when candidates run out.
-    plan_success = planner_manager_->kinodynamicReplan(
-        start_pt_, start_vel_, start_acc_, end_pt_, end_vel_, start_yaw_, end_yaw_, start_change_);
+    plan_success = plan_route();
   }
   start_change_.resize(0);
   if (!plan_success) {
     planner_manager_->rejectPendingTopoPath();
+    if (traffic.adaptive())
+      ROS_INFO("[Traffic] failed=trajectory wall_ms=%.3f",
+               (ros::WallTime::now()-replanning_begin).toSec()*1000.);
   }
+  if (rolling_.pending) return plan_success;
   if (plan_success) {
+    last_check_=ros::Time::now().toSec();
+    last_plan_time_=repaired ? last_check_-planner_manager_->local_data_.start_time_.toSec() : 0.;
 
-    planner_manager_->planYaw(start_yaw_, end_yaw_);
+    publishPlan(replanning_begin);
+    drawPlan();
+  } else {
+    cout << "generate new traj fail." << endl;
+  }
+  ROS_DEBUG_STREAM("[IncrementalTopo] total_replanning_time="
+                   << (ros::WallTime::now() - replanning_begin).toSec() * 1000.0 << "ms");
+  return plan_success;
+}
 
+void KinoReplanFSM::drawPlan() {
     auto info = &planner_manager_->local_data_;
-
-    /* publish traj */
-    plan_manage::Bspline bspline;
-    bspline.order      = 3;
-    bspline.start_time = info->start_time_;
-    bspline.traj_id    = info->traj_id_;
-
-    Eigen::MatrixXd pos_pts = info->position_traj_.getControlPoint();
-
-    for (int i = 0; i < pos_pts.rows(); ++i) {
-      geometry_msgs::Point pt;
-      pt.x = pos_pts(i, 0);
-      pt.y = pos_pts(i, 1);
-      pt.z = pos_pts(i, 2);
-      bspline.pos_pts.push_back(pt);
-    }
-
-    Eigen::VectorXd knots = info->position_traj_.getKnot();
-    for (int i = 0; i < knots.rows(); ++i) {
-      bspline.knots.push_back(knots(i));
-    }
-
-    Eigen::MatrixXd yaw_pts = info->yaw_traj_.getControlPoint();
-    for (int i = 0; i < yaw_pts.rows(); ++i) {
-      double yaw = yaw_pts(i, 0);
-      bspline.yaw_pts.push_back(yaw);
-    }
-    bspline.yaw_dt = info->yaw_traj_.getInterval();
-    // std::cout << "position crt_pt size: " << bspline.pos_pts.size() << ", yaw crt_pt size: " << yaw_pts.rows() << std::endl;
-    // std::cout << "position knots: " << knots.transpose() << std::endl;
-    bspline_pub_.publish(bspline);
-    ROS_WARN("Pub New Traj!!");
-    /* visulization */
     auto plan_data = &planner_manager_->plan_data_;
     visualization_->drawGeometricPath(plan_data->kino_path_, 0.09, Eigen::Vector4d(1, 0.8, 0.2, 0.9));
     visualization_->drawBspline(info->position_traj_, 0.08, Eigen::Vector4d(1.0, 0, 0.0, 1), true, 0.2,
@@ -547,17 +893,6 @@ bool KinoReplanFSM::callKinodynamicReplan() {
 
     // visualization_->drawTopoSampleArea(plan_data->topo_sample_area_, 0.05, Eigen::Vector4d(0.5, 0.5, 0.5, 0.5));
     visualization_->drawPerceptionInfo(plan_data->block_pts_, 0.3);
-
-    ROS_DEBUG_STREAM("[IncrementalTopo] total_replanning_time="
-                     << (ros::WallTime::now() - replanning_begin).toSec() * 1000.0 << "ms");
-    return true;
-
-  } else {
-    cout << "generate new traj fail." << endl;
-    ROS_DEBUG_STREAM("[IncrementalTopo] total_replanning_time="
-                     << (ros::WallTime::now() - replanning_begin).toSec() * 1000.0 << "ms");
-    return false;
-  }
 }
 
 bool KinoReplanFSM::reset_env(common_srvs::reset_env::Request &req, common_srvs::reset_env::Response &res)

@@ -1,0 +1,17 @@
+# 控制点为 /car_odom 的平面位置，半径需覆盖车体，单位 m。
+robot_radius: 0.35
+# safe_control 连续 DPCBF 参数，safety_scale 必须大于 1。
+safety_scale: 1.05
+k_lambda: 0.1
+k_mu: 0.5
+eps_d: 0.1
+eps_v: 0.05
+alpha: 1.5
+# 角速度修正的二次代价权重。密集演示可单独覆盖。
+yaw_rate_weight: 1.0
+# 与车载 MPC 的转角变化率上限一致，单位 rad/s。
+max_steering_rate: 2.5
+# 诊断用的加权修正代价预算，不限制实际避障动作。
+correction_budget: 1.0
+# 里程计和完整障碍物快照的有效期，单位 s。
+timeout: 0.3

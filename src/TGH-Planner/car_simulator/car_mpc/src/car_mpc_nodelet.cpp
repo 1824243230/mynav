@@ -1,49 +1,11 @@
 #include <car_msgs/CarCmd.h>
 #include <nav_msgs/Odometry.h>
 #include <geometry_msgs/Twist.h>
-#include <std_msgs/Float64.h>
-#include <std_msgs/Float64MultiArray.h>
+#include <std_msgs/Bool.h>
 #include <nodelet/nodelet.h>
 #include <ros/ros.h>
-#include <nodelet/nodelet.h>
 #include <Eigen/Geometry>
 #include "car_mpc.hpp"
-#include <tf/transform_datatypes.h>
-#include <tf/transform_broadcaster.h>
-double Mod2Pi(const double &x) {
-    double v = fmod(x, 2 * M_PI);
-      if (v < -M_PI) {
-        v += 2.0 * M_PI;
-    } else if (v > M_PI) {
-        v -= 2.0 * M_PI;
-    }
-    return v;
-}
-//状态方程
-Eigen::Vector4d diff(const Eigen::Vector4d& s,
-                     const Eigen::Vector2d& input) {
-    Eigen::Vector4d ds;
-    double phi = s(2); // 航向角
-    double v = input(0); // 输入的线速度
-    double omega = input(1); // 输入的角速度
-    // if(v < 0) omega = -omega;
-
-    ds(0) = v * cos(phi);   // x方向的速度分量
-    ds(1) = v * sin(phi);   // y方向的速度分量
-    ds(2) = omega;          // 航向角的变化由角速度直接给出
-    ds(3) = 0;              // 速度变化为0，因为线速度是直接输入的        
-    return ds;
-}
-
-//用龙格库塔来算数值解
-void step(Eigen::Vector4d& state, const Eigen::Vector2d& input, const double dt) {
-  // Runge–Kutta
-  Eigen::Vector4d k1 = diff(state, input);
-  Eigen::Vector4d k2 = diff(state + k1 * dt / 2, input);
-  Eigen::Vector4d k3 = diff(state + k2 * dt / 2, input);//////ERROR？？
-  Eigen::Vector4d k4 = diff(state + k3 * dt, input);
-  state = state + (k1 + k2 * 2 + k3 * 2 + k4) * dt / 6;
-}
 using std::vector;
 using fast_planner::NonUniformBspline;
 namespace car_mpc {
@@ -51,258 +13,131 @@ class Nodelet : public nodelet::Nodelet {
  private:
   std::shared_ptr<CarMpc> mpcPtr_;
   ros::Timer mpcplan_timer_;
-  double dt_sim_ = 0.01;
-  ros::Subscriber bspline_sub_, replan_sub_, new_sub_, odom_sub_;
-  ros::Subscriber mpc_pause_sub_;
-  ros::Publisher  cmd_pub_;
-  ros::Publisher  cmd_ros_pub_;
-  ros::Publisher  get_new_traj_pub_, state_vel_pub_;
-
-  nav_msgs::Odometry car_odom_;
-  VectorX state_;  
-  VectorU last_u_;
-  car_msgs::CarCmd cmd_;
-
-
-  bool receive_traj_ = false;      //是不是收到了新的轨迹，如果收到了，那么就要设置新轨迹
-  bool init_odom_ = false;         //是不是收到了odom，如果收到了，则可以开始mpc plan
-  bool is_backward_ = false;      //是不是在倒车
-  bool init_path_set_ = false;     //是不是已经将一条轨迹设置给了mpc planner，如果设置了，又没有新的轨迹进来，则不用重复设置
+  static constexpr double dt_sim_ = 0.01;
+  ros::Subscriber bspline_sub_, replan_sub_, odom_sub_;
+  ros::Subscriber mpc_pause_sub_, hold_sub_, applied_sub_;
+  ros::Publisher cmd_pub_, cmd_ros_pub_;
+  VectorX state_ = VectorX::Zero();
+  bool init_odom_ = false;
   bool mpc_ready_ = false;
-  int get_new_traj = 0;
-  vector<NonUniformBspline> traj_; //一条轨迹，里面有位置、速度、加速度、yaw、dotyaw、ddotyaw，都是B样条
-  double traj_duration_;
+  bool mpc_pause = false;
+  bool Diff_Model = false;
+  HoldGate hold_;
+  double last_delta_ = 0.0;
+  double actual_delta_ = 0.0;
+  ros::Time last_command_, actual_stamp_, odom_stamp_;
+  vector<NonUniformBspline> traj_;
+  double traj_duration_ = 0.0;
   ros::Time start_time_;
-  int traj_id_;
-  double delta_max_;               //最大转向角度
-  double wheel_base_;
-  double vel_max_ = 0.5;
-  double omega_max_ = 1.57;
-  double dt_;
-  double vel_odom_;
-  double k_vel_ = 10.0, k_omega_ = 1.0;
-  double kp_ = 0.02, kd_ = 0.0;
-  double yaw_error_last_ = 0.0;
+  double delta_max_, ddelta_max_, wheel_base_, vel_max_, acc_max_, dt_;
 
-  bool arrive_goal = false;
-  bool mpc_pause = false;              //刚开始的时候，是不会pause的；后面如果重置了robot pose，那么就要让mpc停止，直到新的轨迹进来后再继续
-  bool Diff_Model = false;                
+  void holdCallback(const std_msgs::Bool::ConstPtr& msg) {
+    hold_.set(msg->data, ros::Time::now().toSec());
+  }
 
-  vector<Eigen::Vector3d> traj_cmd_, traj_real_;
-
-  void mpcplan_timer_callback(const ros::TimerEvent& event) 
-  {
-    if(mpc_pause) return;    
-    if(!init_odom_) return;
-    if(!init_path_set_ && receive_traj_)//如果还没有初始化路径，就初始化
-    {
-      if(traj_.empty()) return;
-      mpcPtr_->setBsplineTraj(traj_);
-      init_path_set_ = true;
-      receive_traj_ = false;
-      mpc_ready_ = true;
+  void appliedCallback(const car_msgs::CarCmd::ConstPtr& msg) {
+    if (std::isfinite(msg->delta) && !msg->header.stamp.isZero() &&
+        msg->header.stamp <= ros::Time::now() + ros::Duration(0.02) &&
+        msg->header.stamp >= actual_stamp_) {
+      actual_delta_ = msg->delta;
+      actual_stamp_ = msg->header.stamp;
     }
-    if(! mpc_ready_) return;
-    // 开启mpc跟踪部分
-    ros::Time time_now = ros::Time::now();
-    double t_cur = (time_now - start_time_).toSec() + dt_ + 0.05;
-    // // 这里不能直接用t_cur，而是需要每一次都校正。
-    // double delta_t = 0.02;
-    // int check_num = 10;
-    // double min_dis = 100; double min_t = t_cur;
-    // for(int i = -check_num; i <= check_num; ++i)
-    // {
-    //   double dis = (state_.head(2) - traj_[0].evaluateDeBoorT(t_cur + i * delta_t).head(2)).squaredNorm();
-    //   if(dis < min_dis)
-    //   {
-    //     min_dis = dis;
-    //     min_t = t_cur + i * delta_t;
-    //   }
-    // }
-    // t_cur = min_t;
+  }
 
-    // t_cur = min(t_cur, traj_duration_);
-    // t_cur = max(t_cur, 0.00);
-    
-    // if (get_new_traj)
-    // {
-    //   get_new_traj = 0;
-    //   std_msgs::Float64 msg;
-    //   msg.data = 1.0;
-    //   get_new_traj_pub_.publish(msg);
+  void appliedTwistCallback(const geometry_msgs::Twist::ConstPtr& msg) {
+    if (!std::isfinite(msg->linear.x) || !std::isfinite(msg->angular.z)) return;
+    actual_delta_ = steeringReference(msg->linear.x, msg->angular.z, wheel_base_, delta_max_);
+    actual_stamp_ = ros::Time::now();
+  }
 
-    //   std_msgs::Float64MultiArray init_vel_msg;
-    //   init_vel_msg.data.clear();
-      
-    //   init_vel_msg.data.push_back(traj_[1].evaluateDeBoorT(t_cur).norm());
-    //   init_vel_msg.data.push_back(traj_[1].evaluateDeBoorT(t_cur+0.4).norm());
-    //   init_vel_msg.data.push_back(traj_[1].evaluateDeBoorT(t_cur+0.8).norm());
-    //   init_vel_msg.data.push_back(traj_[1].evaluateDeBoorT(t_cur+1.0).norm());
-    //   replan_init_vel_pub_.publish(init_vel_msg);
-    //   ROS_WARN_STREAM_THROTTLE(0.1, "t_cur: " << t_cur << ", traj_duration_: " << traj_duration_);
-    // }
-    // else
-    // {
-    //   std_msgs::Float64 msg;
-    //   msg.data = 0.0;
-    //   get_new_traj_pub_.publish(msg);
-    // }
+  SteeringRange steeringRange(const ros::Time& now) const {
+    const double age = (now - actual_stamp_).toSec();
+    const bool feedback = !actual_stamp_.isZero() && age >= 0.0 && age <= 0.1;
+    const double dt = feedback ? age :
+        (last_command_.isZero() ? dt_sim_ : (now - last_command_).toSec());
+    return reachableSteering(feedback ? actual_delta_ : last_delta_, std::min(dt, 0.1),
+                             delta_max_, ddelta_max_);
+  }
 
-    // 如果是直接从bsplie里面读取速度和角速度的话，就打开下面这一段。否则就是通过mpc算的。
-    if(0){
-      Eigen::Vector3d pos, vel, acc, pos_f;
-      double yaw, yawdot;
-    
-      if (t_cur < traj_duration_ && t_cur >= 0.0) {
-        pos = traj_[0].evaluateDeBoorT(t_cur);
-        vel = traj_[1].evaluateDeBoorT(t_cur);
-        acc = traj_[2].evaluateDeBoorT(t_cur);
-        yaw = traj_[3].evaluateDeBoorT(t_cur)[0];
-        yawdot = traj_[4].evaluateDeBoorT(t_cur)[0];
-    
-        double tf = min(traj_duration_, t_cur + 2.0);
-        pos_f = traj_[0].evaluateDeBoorT(tf);
-    
-      } else if (t_cur >= traj_duration_) {
-        /* hover when finish traj_ */
-        pos = traj_[0].evaluateDeBoorT(traj_duration_);
-        vel.setZero();
-        acc.setZero();
-        yaw = traj_[3].evaluateDeBoorT(traj_duration_)[0];
-        yawdot = traj_[4].evaluateDeBoorT(traj_duration_)[0];
-    
-        pos_f = pos;
-    
-      } else {
-        cout << "[Traj server]: invalid time." << endl;
-      }
-
-      double yaw_error = yaw - state_(2);
-      
-      yaw_error = Mod2Pi(yaw_error);
-      if(yaw_error > M_PI) yaw_error -= 2*M_PI;
-      else if (yaw_error < -M_PI) yaw_error += 2-M_PI;      
-      // ROS_INFO_STREAM("desired and current: " << yaw << ", " << state_(2) << ", error: " << yaw_error);
-
-      // const double kp = 0.02;
-      // const double kd = 0.00000;
-      double yaw_vel = kp_ * yaw_error + kd_ * (yaw_error - yaw_error_last_) / dt_sim_;
-
-      double vel_val = vel.norm();
-      double omega_limit = 1.0 * std::fabs(vel_val) / wheel_base_;
-      // 限幅处理
-      vel_val = std::clamp(vel_val, -vel_max_, vel_max_);
-      yawdot = std::clamp(yawdot, -omega_limit, omega_limit);
-      yaw_vel = std::clamp(yaw_vel, -omega_limit, omega_limit);
-
-      // vel *= k_vel_ ; 
-      // omega *= k_omega_;
-      // 创建 cmd_vel 消息
-      geometry_msgs::Twist cmd_vel;
-      cmd_vel.linear.x = vel_val;          // 线速度
-      cmd_vel.angular.z = yawdot * 0.75;     // 角速度
-      // 发布 cmd_vel 消息
-      cmd_ros_pub_.publish(cmd_vel);
+  void mpcplan_timer_callback(const ros::TimerEvent&) {
+    // A simulator reset pauses tracking. Keep issuing braking commands if the
+    // planner is holding the vehicle, even before its first trajectory.
+    if (!init_odom_ || ((mpc_pause || !mpc_ready_) && !hold_.braking())) return;
+    const auto now = ros::Time::now();
+    const double odom_age = (now - odom_stamp_).toSec();
+    if (odom_stamp_.isZero() || odom_age > 0.3 || odom_age < -0.02) {
+      // Avoid integrating an acceleration repeatedly without speed feedback.
+      cmd_ros_pub_.publish(geometry_msgs::Twist());
+      ROS_WARN_THROTTLE(1.0, "MPC withholding acceleration without fresh odometry");
       return;
     }
 
-    int ret = mpcPtr_->solveQP(state_, t_cur);
+    const double elapsed = (now - start_time_).toSec();
+    const double t_cur = std::min(traj_duration_, elapsed + dt_ + 0.05);
+    bool tracking = !mpc_pause && mpc_ready_ &&
+                    hold_.canTrack(start_time_.toSec(), traj_duration_, now.toSec());
+    VectorU command = VectorU::Zero();
+    if (tracking) {
+      const int ret = mpcPtr_->solveQP(state_, t_cur, steeringRange(now));
+      if (ret == OSQP_SOLVED) {
+        VectorX predicted;
+        mpcPtr_->getPredictXU(0, predicted, command);
+      } else {
+        ROS_WARN_THROTTLE(1.0, "MPC solve failed (%d), braking", ret);
+        tracking = false;
+      }
+    }
+    if (!tracking) command(0) = brakingAcceleration(state_(3), dt_sim_, acc_max_);
 
-    ros::Time t2 = ros::Time::now();
-    double solve_time = (t2 - time_now).toSec();
-    // std::cout << "solve qp costs: " << 1e3 * solve_time << "ms" << std::endl;
-    // TODO
     car_msgs::CarCmd msg;
     msg.header.frame_id = "world";
     msg.header.stamp = ros::Time::now();
-
-    VectorX x;
-    VectorU u;
-
-    if (ret != 1 && ret != 2) {
-      ROS_ERROR_STREAM("MPC solve failed, ret: " << ret);
-      mpcPtr_->visualization(t_cur);
-      msg.a = -last_u_(0);
-      msg.delta = -last_u_(1);
-    } else {
-      mpcPtr_->getPredictXU(0, x, u);
-      msg.a = u(0);
-      msg.delta = std::min(u(1), delta_max_ / 57.3);
-      last_u_ = u;
-    }
-    // if(!Diff_Model) msg.delta *= 0.95;
+    msg.a = std::clamp(command(0), -acc_max_, acc_max_);
+    msg.delta = steeringRange(msg.header.stamp).limit(command(1));
+    last_delta_ = msg.delta;
+    last_command_ = msg.header.stamp;
     cmd_pub_.publish(msg);
-    mpcPtr_->visualization(t_cur);
-    double scale_factor = ((msg.a) > -1e-3) ? 1.2 : 1.7;
-    if(state_(3) < 0.0 && fabs(state_(3)) < 0.4 * vel_max_) msg.a = fabs(msg.a);
 
-    // ------- cmd_vel 统一发布部分 --------
-    double vel = state_(3) + scale_factor * dt_sim_ * msg.a;
-    double omega = 1.0 * vel * std::tan(msg.delta) / wheel_base_;
-    double omega_limit = 1.0 * std::fabs(vel) / wheel_base_;
-
-    // 限幅处理
-    vel = std::clamp(vel, -vel_max_, vel_max_);
-    omega = std::clamp(omega, -omega_limit, omega_limit);
-
-    // 生成并发布 cmd_vel
-    geometry_msgs::Twist cmd_vel;
-    cmd_vel.linear.x = vel;
-    cmd_vel.angular.z = omega;
-    cmd_ros_pub_.publish(cmd_vel);
-
-    if(Diff_Model)
-    {
-      // 如果不是use_teb，那么就需要通过龙格库塔来更新（暂时的假）状态
-      state_(3) = vel;
-      step(state_, Eigen::Vector2d(vel, omega), dt_sim_);
-    }
-    // {
-    //   std_msgs::Float64MultiArray state_vel_msg;
-    //   state_vel_msg.data.push_back(state_(3));
-    //   state_vel_pub_.publish(state_vel_msg);
-    // }
+    geometry_msgs::Twist twist;
+    twist.linear.x = std::clamp(state_(3) + dt_sim_ * msg.a, -vel_max_, vel_max_);
+    twist.angular.z = twist.linear.x * std::tan(msg.delta) / wheel_base_;
+    cmd_ros_pub_.publish(twist);
+    if (tracking) mpcPtr_->visualization(t_cur);
   }
 
-  // 订阅odom，更新当前状态，并记录历史轨迹
   void odomCallbck(const nav_msgs::Odometry::ConstPtr& msg) {
-    // std::cout << "odomCallback start error?" << std::endl;
-    double x = msg->pose.pose.position.x;
-    double y = msg->pose.pose.position.y;
-    Eigen::Quaterniond q(msg->pose.pose.orientation.w,
-                         msg->pose.pose.orientation.x,
-                         msg->pose.pose.orientation.y,
-                         msg->pose.pose.orientation.z);
-    Eigen::Vector3d rot_x = q.toRotationMatrix().block(0, 0, 3, 1);
-    double yaw_angle         = atan2(rot_x(1), rot_x(0));
-    Eigen::Vector2d v(msg->twist.twist.linear.x, msg->twist.twist.linear.y);
-    double vel_angle = atan2(msg->twist.twist.linear.y, msg->twist.twist.linear.x);
-    double angle_diff = vel_angle - yaw_angle;
-    angle_diff = Mod2Pi(angle_diff);
-    if(abs(angle_diff) > 0.75 * M_PI)
-    {
-      // ROS_WARN("The car is running backward!");
-      state_ << x, y, yaw_angle, -v.norm();
-    }
-    else
-      state_ << x, y, yaw_angle, v.norm();
+    odom_stamp_ = ros::Time();
+    if (msg->header.frame_id != "world" && msg->header.frame_id != "/world") return;
+    const auto& pose = msg->pose.pose;
+    const auto& q = pose.orientation;
+    const auto& v = msg->twist.twist.linear;
+    Eigen::Quaterniond orientation(q.w, q.x, q.y, q.z);
+    if (!std::isfinite(orientation.squaredNorm()) || orientation.squaredNorm() < 1e-8) return;
+    const Eigen::Vector3d axis = orientation.normalized().toRotationMatrix().col(0);
+    const double yaw = std::atan2(axis.y(), axis.x());
+    // Both TGH odometry publishers supply world-frame velocity components.
+    const VectorX measured(pose.position.x, pose.position.y, yaw,
+                           v.x * std::cos(yaw) + v.y * std::sin(yaw));
+    if (!measured.allFinite()) return;
+    state_ = measured;
+    odom_stamp_ = msg->header.stamp;
     init_odom_ = true;
-    // std::cout << "odomCallbck :" << state_.transpose() << std::endl;
-    // traj_real_.push_back(
-    //     Eigen::Vector3d(msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z));
-
-    // if (traj_real_.size() > 10000) traj_real_.erase(traj_real_.begin(), traj_real_.begin() + 1000);
-    // std::cout << "odomCallback end error?" << std::endl;
   }
-
 
   void bsplineCallback(const plan_manage::BsplineConstPtr &msg)
   {
+    if (msg->order != 3 || msg->pos_pts.size() < 4 || msg->yaw_pts.size() < 4 ||
+        msg->knots.size() != msg->pos_pts.size() + 4 ||
+        !std::isfinite(msg->yaw_dt) || msg->yaw_dt <= 0 || msg->start_time < start_time_) {
+      ROS_WARN_THROTTLE(1.0, "MPC ignored malformed or reordered trajectory");
+      return;
+    }
     // parse pos traj
     Eigen::MatrixXd pos_pts(msg->pos_pts.size(), 3);
     Eigen::VectorXd knots(msg->knots.size());
     for (int i = 0; i < msg->knots.size(); ++i) {
       knots(i) = msg->knots[i];
+      if (!std::isfinite(knots(i)) || (i > 0 && knots(i) <= knots(i-1))) return;
     }
     for (int i = 0; i < msg->pos_pts.size(); ++i) {
       pos_pts(i, 0) = msg->pos_pts[i].x;
@@ -319,10 +154,11 @@ class Nodelet : public nodelet::Nodelet {
     for (int i = 0; i < msg->yaw_pts.size(); ++i) {
       yaw_pts(i, 0) = msg->yaw_pts[i];
     }
+    if (!pos_pts.allFinite() || !yaw_pts.allFinite()) return;
     NonUniformBspline yaw_traj(yaw_pts, msg->order, msg->yaw_dt);
 
     start_time_ = msg->start_time;
-    traj_id_ = msg->traj_id;
+    hold_.received(start_time_.toSec());
 
     traj_.clear();
     traj_.push_back(pos_traj);
@@ -332,37 +168,21 @@ class Nodelet : public nodelet::Nodelet {
     traj_.push_back(yaw_traj.getDerivative());
 
     traj_duration_ = traj_[0].getTimeSum();
-    // mpcPtr_->setBsplineTraj(traj_);   //在mpc的循环里面才设置轨迹
-    // double traj_duration_yaw = yaw_traj.getTimeSum();
-    //虽然控制点的节点向量不同，但是duration是相同的
-    // std::cout << "position duration: " << traj_duration_ << ", yaw duration: " << traj_duration_yaw << std::endl;
-    receive_traj_ = true;
-    init_path_set_ = false;
-
-    arrive_goal = false;//每次有新的路径进来，说明就没有到达终点
+    mpcPtr_->setBsplineTraj(traj_);
+    mpc_ready_ = true;
     mpc_pause = false;
-    get_new_traj = 1;
-    // ROS_WARN("Receive New Traj!!");
-    return;
   }
 
   //收到replan信号之后，通过更改traj_duration_结束对当前轨迹的跟踪
   void replanCallback(std_msgs::Empty msg) 
   {
-    /* reset duration */
+    if (!mpc_ready_ || hold_.braking()) return;
     const double time_out = 0.1;
     ros::Time time_now = ros::Time::now();
     double t_stop = (time_now - start_time_).toSec() + time_out;
     traj_duration_ = min(t_stop, traj_duration_);
     mpcPtr_->setTrajDuration(traj_duration_);
   }
-  //清空内存
-  void newCallback(std_msgs::Empty msg) 
-  {
-    traj_cmd_.clear();
-    traj_real_.clear();
-  }
-
   void pauseCallback(std_msgs::Empty msg) 
   {
     mpc_pause = true;
@@ -378,35 +198,26 @@ class Nodelet : public nodelet::Nodelet {
     nh.getParam("car_mpc/delta_max", delta_max_);
     nh.getParam("car_mpc/wheel_base", wheel_base_);
     nh.getParam("car_mpc/v_max", vel_max_);
-    nh.getParam("car_mpc/k_vel", k_vel_);
-    nh.getParam("car_mpc/k_omega", k_omega_);
-    nh.getParam("car_mpc/k_p", kp_);
-    nh.getParam("car_mpc/k_d", kd_);
+    nh.getParam("car_mpc/a_max", acc_max_);
+    nh.getParam("car_mpc/ddelta_max", ddelta_max_);
     nh.getParam("car_mpc/Diff_Model", Diff_Model);
-    std::cout << "vel_max_: " << vel_max_ << ", kp_: " << kp_ << ", kd_: " << kd_ <<  std::endl;
-    vel_odom_ = 0.0;
-    // Debug    
-#ifdef DEBUG_MODE
-    {
-      dt = 0.04;
-    }
-#endif
+    delta_max_ *= M_PI / 180.0;
+    const auto hints = ros::TransportHints().tcpNoDelay();
+    hold_sub_ = nh.subscribe("/planning/dynamic_hold", 10, &Nodelet::holdCallback, this, hints);
+    if (Diff_Model)
+      applied_sub_ = nh.subscribe("/cmd_vel", 1, &Nodelet::appliedTwistCallback, this, hints);
+    else
+      applied_sub_ = nh.subscribe("/car/cmd", 1, &Nodelet::appliedCallback, this, hints);
 
     mpcplan_timer_ = nh.createTimer(ros::Duration(dt_sim_), &Nodelet::mpcplan_timer_callback, this);
 
-    odom_sub_ = nh.subscribe<nav_msgs::Odometry>("odometry", 10, &Nodelet::odomCallbck, this);
-    cmd_pub_ = nh.advertise<car_msgs::CarCmd>("cmd", 100);
-    cmd_ros_pub_ = nh.advertise<geometry_msgs::Twist>("cmd_ros", 100);
-    get_new_traj_pub_ = nh.advertise<std_msgs::Float64>("/car_simulator/get_new_traj", 10);
-    state_vel_pub_ = nh.advertise<std_msgs::Float64MultiArray>("/car_simulator/state_vel_mpc", 10);
-    // replan_sub_的信号会先发布，收到之后就把traj_duration_设当前时间+0.01s，让对当前轨迹的跟踪停下来
-    // 然后才会重新收到新的bspline，用重置一遍开始跟踪新的traj
+    odom_sub_ = nh.subscribe<nav_msgs::Odometry>("odometry", 1, &Nodelet::odomCallbck, this, hints);
+    cmd_pub_ = nh.advertise<car_msgs::CarCmd>("cmd", 1);
+    cmd_ros_pub_ = nh.advertise<geometry_msgs::Twist>("cmd_ros", 1);
     bspline_sub_ = nh.subscribe<plan_manage::Bspline>("/planning/bspline",10, 
                    &Nodelet::bsplineCallback, this, ros::TransportHints().tcpNoDelay());
     replan_sub_  = nh.subscribe<std_msgs::Empty>("/planning/replan",10, 
                    &Nodelet::replanCallback, this, ros::TransportHints().tcpNoDelay());
-    // new_sub_     = nh.subscribe<std_msgs::Empty>("/planning/new",10, 
-    //                &Nodelet::newCallback, this, ros::TransportHints().tcpNoDelay());   
     mpc_pause_sub_ = nh.subscribe<std_msgs::Empty>("/car_simulator/mpc_pause",10, 
                    &Nodelet::pauseCallback, this, ros::TransportHints().tcpNoDelay()); 
     std::cout << "car mpc init success!-----" << std::endl;        

@@ -1,0 +1,71 @@
+{
+  "packages": {
+    "plan_manage": 47,
+    "path_searching": 38,
+    "dpcbf": 17,
+    "car_mpc": 7,
+    "bspline_opt": 5
+  },
+  "clock_injection_s": {
+    "HORIZON_unbounded": {
+      "issued": 7.0,
+      "deadline": 7.075
+    },
+    "HORIZON_entry": {
+      "issued": 8.032,
+      "deadline": 8.075
+    },
+    "HORIZON_search": {
+      "issued": 9.05,
+      "deadline": 9.075
+    },
+    "HORIZON_paused": {
+      "issued": 10.0,
+      "deadline": 10.075
+    },
+    "HORIZON_backlog": {
+      "issued": 11.035,
+      "deadline": 11.075
+    },
+    "APPROACH_unbounded": {
+      "issued": 12.0,
+      "deadline": 12.075
+    },
+    "APPROACH_entry": {
+      "issued": 13.032,
+      "deadline": 13.075
+    },
+    "APPROACH_search": {
+      "issued": 14.05,
+      "deadline": 14.075
+    },
+    "APPROACH_paused": {
+      "issued": 15.0,
+      "deadline": 15.075
+    },
+    "APPROACH_backlog": {
+      "issued": 16.035,
+      "deadline": 16.075
+    },
+    "CONTINUE_unbounded": {
+      "issued": 17.0,
+      "deadline": 17.075
+    },
+    "CONTINUE_entry": {
+      "issued": 18.032,
+      "deadline": 18.075
+    },
+    "CONTINUE_search": {
+      "issued": 19.05,
+      "deadline": 19.075
+    },
+    "CONTINUE_paused": {
+      "issued": 20.0,
+      "deadline": 20.075
+    },
+    "CONTINUE_backlog": {
+      "issued": 21.035,
+      "deadline": 21.075
+    }
+  }
+}

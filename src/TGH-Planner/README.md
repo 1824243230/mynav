@@ -94,6 +94,18 @@ For EGVG
 ```
 Then you can select a goal in Rviz and the robot will move.
 
+### DPCBF 动态避障
+
+在编译并加载本工作空间后，运行多目标动态避障演示。
+
+```bash
+roslaunch plan_manage kino_replan.launch dpcbf_demo:=true
+```
+
+在 RViz 用 **2D Nav Goal** 选择 `(-26, 0)`。车辆起步后，12 个虚拟目标会以不同速度横穿、斜穿或沿道路两侧往返。可用 `dpcbf_demo_count` 和 `dpcbf_speed_scale` 调整数量和整体速度。接入自己的动态目标跟踪器时使用 `enable_dpcbf:=true`，持续发布带位置、半径和速度的 `/dynamic/obstacles`。默认关闭，详见 [DPCBF 接入说明](car_simulator/dpcbf/README.md)。
+
+演示默认使用 `traffic_level:=4`，将动态占用预测、DPCBF 预演和实测进度接入拓扑选路与局部重规划。`traffic_level:=0` 可单独对照在线过滤。在工作空间根目录用 `bash docs/dpcbf/run_ros.sh demo 4` 无界面复现，详见 [分阶段实现与实验结果](../../docs/dpcbf/IMPLEMENTATION.md)。
+
 
 ### **Algorithm Configuration**
 At the beginning of `kino_replan.launch`, there are three parameters: `Diff_Model`, `B_Spline_LocalPlanner`, and `sim_pose`. Their meanings are as follows:

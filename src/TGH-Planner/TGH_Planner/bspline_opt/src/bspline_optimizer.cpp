@@ -361,6 +361,15 @@ void BsplineOptimizer::calcSmoothnessCost(const vector<Eigen::Vector3d>& q, doub
   // if(cost_function_ & CTRLPTYAW) std::cout << "smooth term cost: " << cost << std::endl;
 }
 
+double BsplineOptimizer::clearancePenalty(double distance, double clearance,
+                                          const Eigen::Vector3d& field_gradient,
+                                          Eigen::Vector3d& gradient) {
+  // C1 squared hinge. Interpolated ESDF gradients need not be unit vectors.
+  const double error = std::min(distance - clearance, 0.0);
+  gradient = 2.0 * error * field_gradient;
+  return error * error;
+}
+
 void BsplineOptimizer::calcDistanceCost(const vector<Eigen::Vector3d>& q, double& cost,
                                         vector<Eigen::Vector3d>& gradient) {
   cost = 0.0;
@@ -368,35 +377,13 @@ void BsplineOptimizer::calcDistanceCost(const vector<Eigen::Vector3d>& q, double
   std::fill(gradient.begin(), gradient.end(), zero);
 
   double          dist;
-  Eigen::Vector3d dist_grad, g_zero(0, 0, 0);
+  Eigen::Vector3d dist_grad;
 
   int end_idx = (cost_function_ & ENDPOINT) ? q.size() : q.size() - fix_num_end_;
 
   for (int i = fix_num_start_; i < end_idx; ++i) {
-      edt_environment_->evaluateEDTWithGrad2D(q[i], -1.0, dist, dist_grad);
-
-    if (dist_grad.norm() > 1e-4) dist_grad.normalize();
-
-    // 只有在和障碍物的距离小于安全距离时，才加上障碍物项
-    // 我发现这两个的差一般都是在0.05～0.2之间，如果直接取平方，会让比较小的那个值变得更小，从而容易被忽略
-    if((cost_function_ & PERCEPTION))
-    {
-      if (dist < dist0_) {
-        cost += pow(dist - dist0_, 2);
-        gradient[i] += 2.0 * (dist - dist0_) * dist_grad * 0.5;
-      }      
-    }
-    else
-    {
-      //下面使用幂函数构造cost, 但是这样容易造成一个很大的梯度
-      double cost_tmp;
-      if (dist < dist0_) {
-        cost_tmp = pow(-(dist - dist0_), 0.5);
-        cost_tmp = max(cost_tmp, 0.2);
-        cost += cost_tmp;
-        gradient[i] += -0.5 / cost_tmp * dist_grad; // 我曹，你这个梯度方向不久是反了吗
-      }      
-    }
+    edt_environment_->evaluateEDTWithGrad2D(q[i], -1.0, dist, dist_grad);
+    cost += clearancePenalty(dist, dist0_, dist_grad, gradient[i]);
   }
 }
 

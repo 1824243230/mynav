@@ -5,6 +5,11 @@
 namespace fast_planner {
 class BsplineOptimizerTestAccess {
 public:
+  static double distanceCost(double distance, const Eigen::Vector3d& slope,
+                             Eigen::Vector3d& gradient) {
+    return BsplineOptimizer::clearancePenalty(distance, 0.3, slope, gradient);
+  }
+
   static double yawCost(BsplineOptimizer& optimizer,
                         const std::vector<Eigen::Vector3d>& points,
                         std::vector<Eigen::Vector3d>& gradient, double interval) {
@@ -19,6 +24,22 @@ public:
     return cost;
   }
 };
+
+TEST(BsplineNavigation, ClearanceGradientMatchesNonUnitFieldAtAndAroundThreshold) {
+  const Eigen::Vector3d slope(0.45, -0.25, 0.0);
+  const double step = 1e-6;
+  for (double distance : {-0.1, 0.11, 0.29, 0.3, 0.32}) {
+    Eigen::Vector3d gradient, scratch;
+    const double cost = BsplineOptimizerTestAccess::distanceCost(distance, slope, gradient);
+    EXPECT_NEAR(cost, std::pow(std::max(0.0, 0.3 - distance), 2), 1e-12);
+    for (int axis = 0; axis < 3; ++axis) {
+      const double h = step * slope(axis);
+      const double plus = BsplineOptimizerTestAccess::distanceCost(distance + h, slope, scratch);
+      const double minus = BsplineOptimizerTestAccess::distanceCost(distance - h, slope, scratch);
+      EXPECT_NEAR(gradient(axis), (plus - minus) / (2 * step), 2e-7);
+    }
+  }
+}
 
 TEST(BsplineNavigation, TurningGradientMatchesFiniteDifferences) {
   BsplineOptimizer optimizer;

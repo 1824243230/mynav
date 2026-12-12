@@ -1,7 +1,9 @@
 <launch>
   <arg name="FilePath" value="/home/bhrqhb/catkin_TGH_new/src/TGH_Planner/"/>
   <!-- 对于real，只需要修改max_vel_，max_acc_，还有sdf_map里面的障碍物高度、scan密度，以及cmu local planner里面的障碍物高度 -->
-  <!-- use_teb表示mpc输出的指令是cmd_vel类型的 -->
+  <arg name="enable_dpcbf" default="false"/>
+  <arg name="dpcbf_obstacles_topic" default="/dynamic/obstacles"/>
+  <!-- Diff_Model 选择差速或自行车仿真。 -->
   <arg name="Diff_Model" value="false"/>
   <arg name="B_Spline_LocalPlanner" value = "false"/>
   <arg name="sim_pose" value="false"/>
@@ -130,23 +132,16 @@
       <param name="is_sim" value="false"/>
   </node>
 
-  <!-- car_mpc和cmu_planner只能开一个，对应不同的控制模式 -->
-  <group if="$(arg B_Spline_LocalPlanner)">
-  <include file="$(find car_mpc)/launch/car_mpc.launch">
-    <arg name="wheel_base_" value="$(arg wheel_base)"/>  
-    <arg name="max_steering_angel_" value="$(arg max_steering_angel)"/>  
+  <include file="$(find plan_manage)/launch/local_control.xml">
+    <arg name="B_Spline_LocalPlanner" value="$(arg B_Spline_LocalPlanner)"/>
+    <arg name="Diff_Model" value="$(arg Diff_Model)"/>
+    <arg name="sim_pose" value="$(arg sim_pose)"/>
+    <arg name="wheel_base" value="$(arg wheel_base)"/>
+    <arg name="max_steering_angel" value="$(arg max_steering_angel)"/>
     <arg name="max_vel" value="$(arg max_vel_)"/>
     <arg name="max_acc" value="$(arg max_acc_)"/>
-    <arg name="odometry_topic" value="$(arg odom_topic)"/>
-    <arg name="Diff_Model" value="$(arg Diff_Model)"/>
+    <arg name="odom_topic" value="$(arg odom_topic)"/>
+    <arg name="obstacles_topic" value="$(arg dpcbf_obstacles_topic)"/>
+    <arg name="enable_dpcbf" value="$(arg enable_dpcbf)"/>
   </include>
-  </group>
-
-  <group unless="$(arg B_Spline_LocalPlanner)">
-    <include file="$(find local_planner)/launch/cmu_local_planner.launch">
-      <arg name="stateEstimationTopic" value="$(arg odom_topic)"/>
-      <arg name="max_vel" value="$(arg max_vel_)"/>
-      <arg name="max_acc" value="$(arg max_acc_)"/>
-    </include>
-  </group>
 </launch>

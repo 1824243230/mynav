@@ -1,0 +1,11 @@
+<launch>
+  <node pkg="dpcbf" type="dpcbf_node" name="bicycle_filter" required="true">
+    <param name="bicycle" value="true"/>
+    <remap from="/dpcbf/status" to="/test/bicycle_status"/>
+  </node>
+  <node pkg="dpcbf" type="dpcbf_node" name="twist_filter" required="true">
+    <param name="bicycle" value="false"/>
+    <remap from="/dpcbf/status" to="/test/twist_status"/>
+  </node>
+  <test pkg="dpcbf" type="test_filter.py" test-name="filter" time-limit="45"/>
+</launch>

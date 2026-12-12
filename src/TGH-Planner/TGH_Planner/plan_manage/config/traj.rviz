@@ -45,6 +45,13 @@ Toolbars:
 Visualization Manager:
   Class: ""
   Displays:
+    - Class: rviz/MarkerArray
+      Enabled: true
+      Marker Topic: /dpcbf/markers
+      Name: DPCBF Dynamic Obstacles
+      Namespaces: {}
+      Queue Size: 10
+      Value: true
     - Alpha: 1
       Class: rviz/Axes
       Enabled: false

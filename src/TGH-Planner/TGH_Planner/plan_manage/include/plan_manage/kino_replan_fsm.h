@@ -43,6 +43,7 @@
 #include <plan_env/sdf_map.h>
 #include <plan_manage/Bspline.h>
 #include <plan_manage/planner_manager.h>
+#include <plan_manage/planning_deadline.hpp>
 #include <traj_utils/planning_visualization.h>
 #include "common_srvs/reset_env.h"
 
@@ -123,7 +124,25 @@ private:
   ros::Subscriber waypoint_sub_, odom_sub_;
   /* replan_pub_是告知需要重规划，new_pub_没有使用，好像是用来重置什么状态，bspline_pub_发布生成的B样条曲线*/
   ros::Publisher replan_pub_, new_pub_, bspline_pub_;
-  ros::Publisher waypoint_pub_;
+  ros::Publisher waypoint_pub_, hold_pub_;
+  bool holding_ = false, retry_local_ = false;
+  bool clearing_ = false, parked_ = false;
+  RollingUpdate rolling_;
+  BrakeWatchdog brake_watch_;
+  bool cancelBrakeWatch();
+  RollingUpdate::Goal goal_generation_=0;
+  std::string replan_cause_;
+  ros::WallTime update_begin_;
+  double issued_=0.;
+  void finishUpdate(bool fresh);
+  void recordUpdate(const char* action) const;
+  double next_guard_ = 0., next_exit_check_ = 0.;
+  void publishPlan(const ros::WallTime& begin);
+  double odom_yaw_rate_ = 0.;
+  double last_check_ = 0., retry_time_ = 0., stable_time_ = -1., odom_stamp_ = -1.;
+  double arrival_radius_ = 0.35, arrival_speed_ = 0.05, arrival_dwell_ = 1.;
+  void setHold(bool hold);
+  void drawPlan();
   /* helper functions */
   bool callKinodynamicReplan();        // front-end and back-end method
   bool tryPlanningAttempt(bool& success);

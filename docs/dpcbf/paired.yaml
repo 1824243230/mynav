@@ -1,0 +1,6 @@
+# Two nearby crossings and a later opposing flow, coordinates relative to the start.
+tracks:
+  - {start: [4.6, -2.5], end: [4.6, 2.5], speed: 1.15, radius: 0.35, delay: 0.35, pause: 1.0}
+  - {start: [6.4, 2.5], end: [6.0, -2.5], speed: 1.0, radius: 0.30, delay: 3.0, pause: 2.0}
+  - {start: [11.2, -2.6], end: [11.5, 2.6], speed: 0.8, radius: 0.35, delay: 5.0, pause: 2.0}
+  - {start: [15.2, 2.4], end: [15.2, -2.4], speed: 1.5, radius: 0.3, delay: 7.0, pause: 2.0}
